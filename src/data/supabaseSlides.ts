@@ -1,0 +1,199 @@
+import { SlideItem, SLIDE_CONSTRAINTS, clampNonEmpty } from './slides';
+import { SUPABASE_BUCKET, supabase } from '../lib/supabase';
+
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB raw image support
+
+export interface SupabaseSlideRow {
+  id: string;
+  title: string;
+  card_title: string;
+  location: string;
+  card_location: string;
+  category: 'campaigns' | 'architecture' | 'botanical';
+  collection_label: string;
+  src: string;
+  storage_path?: string | null;
+  visibility: 'public' | 'private';
+  owner_id?: string | null;
+  created_at?: string;
+}
+
+export interface FetchSlidesResult {
+  slides: SlideItem[];
+  needsTableSetup: boolean;
+  errorMessage?: string;
+}
+
+function rowToSlideItem(row: SupabaseSlideRow): SlideItem {
+  return {
+    id: row.id,
+    category: row.category || 'campaigns',
+    collectionLabel: row.collection_label || 'Studio Campaigns',
+    cardTitle: row.card_title || row.title || 'Untitled Frame',
+    title: row.title || row.card_title || 'Untitled Frame',
+    cardLocation: row.card_location || row.location || 'Supabase Cloud',
+    location: row.location || row.card_location || 'Supabase Cloud',
+    src: row.src,
+    storagePath: row.storage_path || undefined,
+    isCustom: true,
+    ownerId: row.owner_id || undefined,
+    visibility: row.visibility,
+    createdAtMs: row.created_at ? Date.parse(row.created_at) || 0 : 0,
+    source: 'cloud',
+  };
+}
+
+export async function fetchSupabasePublicSlides(): Promise<FetchSlidesResult> {
+  if (!supabase) {
+    return { slides: [], needsTableSetup: false, errorMessage: 'Supabase is not configured.' };
+  }
+
+  const { data, error } = await supabase
+    .from('slides')
+    .select(
+      'id, title, card_title, location, card_location, category, collection_label, src, storage_path, visibility, owner_id, created_at'
+    )
+    .eq('visibility', 'public')
+    .order('created_at', { ascending: false })
+    .limit(100);
+
+  if (error) {
+    if (
+      error.code === 'PGRST205' ||
+      error.code === '42501' ||
+      error.code === '42703' ||
+      error.message.includes('Could not find the table') ||
+      error.message.includes('permission denied')
+    ) {
+      return { slides: [], needsTableSetup: true, errorMessage: error.message };
+    }
+    return { slides: [], needsTableSetup: false, errorMessage: error.message };
+  }
+
+  const rows = (data || []) as SupabaseSlideRow[];
+  return {
+    slides: rows.map(rowToSlideItem),
+    needsTableSetup: false,
+  };
+}
+
+function getSafeExtension(file: File): string {
+  const fromName = file.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (fromName && ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'].includes(fromName)) {
+    return fromName;
+  }
+  const fromMime = file.type.split('/').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return fromMime || 'jpg';
+}
+
+export interface CreateSupabaseSlideInput {
+  file?: File;
+  url?: string;
+  title: string;
+  location?: string;
+  ownerId?: string | null;
+}
+
+export async function createSupabaseSlide(input: CreateSupabaseSlideInput): Promise<SlideItem> {
+  if (!supabase) {
+    throw new Error('Supabase is not configured.');
+  }
+
+  const id = `slide-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const title = clampNonEmpty(input.title, 'Custom Studio Frame', SLIDE_CONSTRAINTS.TITLE_MAX);
+  const location = clampNonEmpty(
+    input.location || 'Published Album',
+    'Published Album',
+    SLIDE_CONSTRAINTS.LOCATION_MAX
+  );
+
+  let finalSrc = '';
+  let storagePath: string | null = null;
+
+  if (input.file) {
+    if (!input.file.type.startsWith('image/')) {
+      throw new Error('Please select a valid image file.');
+    }
+    if (input.file.size > MAX_UPLOAD_BYTES) {
+      throw new Error('Image exceeds the 25 MB file size limit.');
+    }
+
+    const ext = getSafeExtension(input.file);
+    const folder = input.ownerId || 'public';
+    storagePath = `${folder}/${id}.${ext}`;
+
+    const { error: uploadError } = await supabase.storage
+      .from(SUPABASE_BUCKET)
+      .upload(storagePath, input.file, {
+        cacheControl: '3600',
+        upsert: false,
+        contentType: input.file.type,
+      });
+
+    if (uploadError) {
+      throw new Error(`Storage upload failed: ${uploadError.message}`);
+    }
+
+    const { data: publicUrlData } = supabase.storage
+      .from(SUPABASE_BUCKET)
+      .getPublicUrl(storagePath);
+
+    finalSrc = publicUrlData.publicUrl;
+  } else {
+    const trimmed = (input.url || '').trim();
+    if (!trimmed || !/^https?:\/\/.+/.test(trimmed)) {
+      throw new Error('Please enter a valid https:// or http:// image URL.');
+    }
+    finalSrc = trimmed;
+  }
+
+  const rowPayload = {
+    id,
+    title,
+    card_title: title,
+    location,
+    card_location: location,
+    category: 'campaigns' as const,
+    collection_label: 'Studio Campaigns',
+    src: finalSrc,
+    storage_path: storagePath,
+    visibility: 'public' as const,
+    owner_id: input.ownerId || null,
+  };
+
+  const { data, error: insertError } = await supabase
+    .from('slides')
+    .insert(rowPayload)
+    .select(
+      'id, title, card_title, location, card_location, category, collection_label, src, storage_path, visibility, owner_id, created_at'
+    )
+    .single();
+
+  if (insertError) {
+    // Roll back uploaded file if database insert failed
+    if (storagePath) {
+      await supabase.storage.from(SUPABASE_BUCKET).remove([storagePath]).catch(() => {});
+    }
+    if (insertError.code === 'PGRST205') {
+      throw new Error('The "slides" table does not exist in Supabase yet. Run the setup SQL first.');
+    }
+    throw new Error(insertError.message);
+  }
+
+  return rowToSlideItem(data as SupabaseSlideRow);
+}
+
+export async function deleteSupabaseSlide(slide: SlideItem): Promise<void> {
+  if (!supabase) {
+    throw new Error('Supabase is not configured.');
+  }
+
+  const { error } = await supabase.from('slides').delete().eq('id', slide.id);
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  if (slide.storagePath) {
+    await supabase.storage.from(SUPABASE_BUCKET).remove([slide.storagePath]).catch(() => {});
+  }
+}

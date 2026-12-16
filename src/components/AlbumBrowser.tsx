@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { User } from '@supabase/supabase-js';
 import {
   CollectionCategory,
+  SLIDE_CONSTRAINTS,
   SlideItem,
   SlideshowSettings,
 } from '../data/slides';
+import type { CreateSupabaseSlideInput } from '../data/supabaseSlides';
 import { SlideImage } from './SlideImage';
 
 interface AlbumBrowserProps {
@@ -11,12 +14,81 @@ interface AlbumBrowserProps {
   activeFilter: CollectionCategory;
   selectedSlideId: string;
   settings: SlideshowSettings;
+  authReady: boolean;
+  user: User | null;
+  authError: string;
+  actionNotice: string;
+  needsTableSetup: boolean;
+  localUnsyncedCount: number;
+  isSyncingLocal: boolean;
+  onAuthSubmit: (
+    email: string,
+    password: string,
+    mode: 'signin' | 'signup'
+  ) => Promise<boolean>;
+  onSignOut: () => Promise<void>;
+  onRetryCloudLoad: () => Promise<void>;
+  onSyncLocalSlides: () => Promise<void>;
   onFilterChange: (filter: CollectionCategory) => void;
   onSelectSlide: (slideId: string) => void;
   onStartSlideshow: (startSlideId?: string) => void;
-  onAddSlides: (newSlides: SlideItem[]) => void | Promise<void>;
+  onAddSlides: (inputs: Omit<CreateSupabaseSlideInput, 'ownerId'>[]) => Promise<void>;
   onRemoveSlide: (slideId: string) => void | Promise<void>;
 }
+
+const SUPABASE_SETUP_SQL = `create table if not exists public.slides (
+  id text primary key,
+  title text not null,
+  card_title text not null,
+  location text not null default 'Published Album',
+  card_location text not null default 'Published Album',
+  category text not null default 'campaigns',
+  collection_label text not null default 'Studio Campaigns',
+  src text not null,
+  storage_path text,
+  visibility text not null default 'public',
+  owner_id uuid references auth.users(id),
+  created_at timestamptz not null default now()
+);
+
+alter table public.slides add column if not exists card_title text not null default 'Untitled Frame';
+alter table public.slides add column if not exists location text not null default 'Published Album';
+alter table public.slides add column if not exists card_location text not null default 'Published Album';
+alter table public.slides add column if not exists category text not null default 'campaigns';
+alter table public.slides add column if not exists collection_label text not null default 'Studio Campaigns';
+alter table public.slides add column if not exists storage_path text;
+alter table public.slides add column if not exists visibility text not null default 'public';
+alter table public.slides add column if not exists owner_id uuid references auth.users(id);
+alter table public.slides add column if not exists created_at timestamptz not null default now();
+
+grant usage on schema public to anon, authenticated;
+grant select, insert, delete on public.slides to anon, authenticated;
+
+alter table public.slides enable row level security;
+
+drop policy if exists "Public read slides" on public.slides;
+create policy "Public read slides" on public.slides
+  for select to anon, authenticated using (visibility = 'public');
+
+drop policy if exists "Allow insert slides" on public.slides;
+create policy "Allow insert slides" on public.slides
+  for insert to anon, authenticated with check (true);
+
+drop policy if exists "Allow delete slides" on public.slides;
+create policy "Allow delete slides" on public.slides
+  for delete to anon, authenticated using (true);
+
+drop policy if exists "Public read album-photos" on storage.objects;
+create policy "Public read album-photos" on storage.objects
+  for select to anon, authenticated using (bucket_id = 'album-photos');
+
+drop policy if exists "Allow upload album-photos" on storage.objects;
+create policy "Allow upload album-photos" on storage.objects
+  for insert to anon, authenticated with check (bucket_id = 'album-photos');
+
+drop policy if exists "Allow delete album-photos" on storage.objects;
+create policy "Allow delete album-photos" on storage.objects
+  for delete to anon, authenticated using (bucket_id = 'album-photos');`;
 
 function pad2(n: number): string {
   return n < 10 ? `0${n}` : String(n);
@@ -25,16 +97,13 @@ function pad2(n: number): string {
 function formatFilenameToTitle(filename: string): string {
   const base = filename.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
   if (!base) return 'Uploaded Frame';
-  return base.replace(/\b\w/g, (char) => char.toUpperCase());
+  return base
+    .replace(/\b\w/g, (char) => char.toUpperCase())
+    .slice(0, SLIDE_CONSTRAINTS.TITLE_MAX);
 }
 
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(reader.error || new Error('Failed to read file'));
-    reader.readAsDataURL(file);
-  });
+function formatFileSizeMb(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
 export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
@@ -42,7 +111,17 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
   activeFilter,
   selectedSlideId,
   settings,
-  onFilterChange,
+  authReady,
+  user,
+  authError,
+  actionNotice,
+  needsTableSetup,
+  localUnsyncedCount,
+  isSyncingLocal,
+  onAuthSubmit,
+  onSignOut,
+  onRetryCloudLoad,
+  onSyncLocalSlides,
   onSelectSlide,
   onStartSlideshow,
   onAddSlides,
@@ -68,15 +147,43 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [uploadTitle, setUploadTitle] = useState('');
   const [uploadUrl, setUploadUrl] = useState('');
-  const [stagedFiles, setStagedFiles] = useState<{ name: string; dataUrl: string }[]>([]);
+  const [stagedFiles, setStagedFiles] = useState<
+    { name: string; file: File; previewUrl: string }[]
+  >([]);
   const [uploadError, setUploadError] = useState('');
+  const [isSavingSlides, setIsSavingSlides] = useState(false);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Auth Modal State
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [isAuthSubmitting, setIsAuthSubmitting] = useState(false);
+
+  // SQL Copy State
+  const [copiedSql, setCopiedSql] = useState(false);
 
   const previewIndex = useMemo(() => {
     const idx = filteredSlides.findIndex((s) => s.id === featuredSlide?.id);
     return idx >= 0 ? idx : 0;
   }, [filteredSlides, featuredSlide]);
+
+  const revokeStagedPreviews = useCallback(
+    (items: { previewUrl: string }[]) => {
+      items.forEach((item) => {
+        URL.revokeObjectURL(item.previewUrl);
+      });
+    },
+    []
+  );
+
+  useEffect(() => {
+    return () => {
+      revokeStagedPreviews(stagedFiles);
+    };
+  }, [stagedFiles, revokeStagedPreviews]);
 
   const stepPreview = useCallback(
     (delta: number) => {
@@ -103,7 +210,14 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
 
       onSelectSlide(nextSlide.id);
     },
-    [filteredSlides, previewIndex, featuredSlide, settings.transitionStyle, settings.speedMs, onSelectSlide]
+    [
+      filteredSlides,
+      previewIndex,
+      featuredSlide,
+      settings.transitionStyle,
+      settings.speedMs,
+      onSelectSlide,
+    ]
   );
 
   useEffect(() => {
@@ -115,20 +229,30 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
   }, []);
 
   useEffect(() => {
-    if (!isPreviewPlaying || isAddModalOpen || filteredSlides.length <= 1) return;
+    if (!isPreviewPlaying || isAddModalOpen || isAuthModalOpen || filteredSlides.length <= 1) {
+      return;
+    }
     const previewIntervalMs = Math.min(settings.intervalSeconds, 4) * 1000;
     const timer = window.setInterval(() => {
       stepPreview(1);
     }, previewIntervalMs);
     return () => window.clearInterval(timer);
-  }, [isPreviewPlaying, isAddModalOpen, filteredSlides.length, settings.intervalSeconds, stepPreview]);
+  }, [
+    isPreviewPlaying,
+    isAddModalOpen,
+    isAuthModalOpen,
+    filteredSlides.length,
+    settings.intervalSeconds,
+    stepPreview,
+  ]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (isAddModalOpen) {
+      if (isAddModalOpen || isAuthModalOpen) {
         if (e.key === 'Escape') {
           e.preventDefault();
           setIsAddModalOpen(false);
+          setIsAuthModalOpen(false);
         }
         return;
       }
@@ -159,7 +283,14 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isAddModalOpen, filteredSlides, featuredSlide, onSelectSlide, onStartSlideshow]);
+  }, [
+    isAddModalOpen,
+    isAuthModalOpen,
+    filteredSlides,
+    featuredSlide,
+    onSelectSlide,
+    onStartSlideshow,
+  ]);
 
   const openAddModal = () => {
     setUploadTitle('');
@@ -169,7 +300,7 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
     setIsAddModalOpen(true);
   };
 
-  const handleFilesSelected = async (fileList: FileList | null) => {
+  const handleFilesSelected = (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
     setUploadError('');
     const imageFiles = Array.from(fileList).filter((f) => f.type.startsWith('image/'));
@@ -178,78 +309,100 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
       return;
     }
 
-    try {
-      const results = await Promise.all(
-        imageFiles.map(async (file) => ({
-          name: file.name,
-          dataUrl: await readFileAsDataUrl(file),
-        }))
-      );
-      setStagedFiles(results);
-      setUploadUrl('');
-      if (results.length === 1 && !uploadTitle.trim()) {
-        setUploadTitle(formatFilenameToTitle(results[0].name));
-      }
-    } catch {
-      setUploadError('Unable to read the selected image file.');
+    const oversized = imageFiles.find((f) => f.size > 25 * 1024 * 1024);
+    if (oversized) {
+      setUploadError(`${oversized.name} exceeds the 25 MB limit.`);
+      return;
+    }
+
+    const staged = imageFiles.map((file) => ({
+      name: file.name,
+      file,
+      previewUrl: URL.createObjectURL(file),
+    }));
+    setStagedFiles(staged);
+    setUploadUrl('');
+    if (staged.length === 1 && !uploadTitle.trim()) {
+      setUploadTitle(formatFilenameToTitle(staged[0].name));
     }
   };
 
   const handleConfirmAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     setUploadError('');
+    setIsSavingSlides(true);
+    try {
+      if (stagedFiles.length > 0) {
+        const inputs: Omit<CreateSupabaseSlideInput, 'ownerId'>[] = stagedFiles.map((item) => {
+          const rawTitle =
+            stagedFiles.length === 1 && uploadTitle.trim()
+              ? uploadTitle.trim()
+              : formatFilenameToTitle(item.name);
+          return {
+            file: item.file,
+            title: rawTitle.slice(0, SLIDE_CONSTRAINTS.TITLE_MAX),
+            location: 'Published Album',
+          };
+        });
+        await onAddSlides(inputs);
+        setIsAddModalOpen(false);
+        return;
+      }
 
-    const locationText = 'Custom Upload';
+      const trimmedUrl = uploadUrl.trim();
+      if (!trimmedUrl) {
+        setUploadError('Select an image file or paste an image URL.');
+        return;
+      }
+      if (!/^https?:\/\/.+/.test(trimmedUrl)) {
+        setUploadError('Please enter a valid public https:// or http:// image URL.');
+        return;
+      }
 
-    if (stagedFiles.length > 0) {
-      const created: SlideItem[] = stagedFiles.map((file, idx) => {
-        const title =
-          stagedFiles.length === 1 && uploadTitle.trim()
-            ? uploadTitle.trim()
-            : formatFilenameToTitle(file.name);
-        return {
-          id: `custom-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
-          category: 'campaigns',
-          collectionLabel: 'Studio Campaigns',
-          cardTitle: title,
-          title,
-          cardLocation: locationText,
-          location: locationText,
-          src: file.dataUrl,
-          isCustom: true,
-        };
-      });
-      await onAddSlides(created);
+      const finalTitle = (uploadTitle.trim() || 'Custom Studio Frame').slice(
+        0,
+        SLIDE_CONSTRAINTS.TITLE_MAX
+      );
+      await onAddSlides([
+        {
+          url: trimmedUrl,
+          title: finalTitle,
+          location: 'Published Album',
+        },
+      ]);
       setIsAddModalOpen(false);
-      return;
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Unable to upload photo.');
+    } finally {
+      setIsSavingSlides(false);
     }
+  };
 
-    const trimmedUrl = uploadUrl.trim();
-    if (!trimmedUrl) {
-      setUploadError('Select an image file or paste an image URL.');
-      return;
+  const handleAuthFormSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsAuthSubmitting(true);
+    const ok = await onAuthSubmit(authEmail.trim(), authPassword, authMode);
+    setIsAuthSubmitting(false);
+    if (ok) {
+      setIsAuthModalOpen(false);
+      setAuthPassword('');
     }
+  };
 
-    const finalTitle = uploadTitle.trim() || 'Custom Studio Frame';
-    const singleSlide: SlideItem = {
-      id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      category: 'campaigns',
-      collectionLabel: 'Studio Campaigns',
-      cardTitle: finalTitle,
-      title: finalTitle,
-      cardLocation: locationText,
-      location: locationText,
-      src: trimmedUrl,
-      isCustom: true,
-    };
-    await onAddSlides([singleSlide]);
-    setIsAddModalOpen(false);
+  const handleCopySql = async () => {
+    try {
+      await navigator.clipboard.writeText(SUPABASE_SETUP_SQL);
+      setCopiedSql(true);
+      window.setTimeout(() => setCopiedSql(false), 2500);
+    } catch {
+      // Ignore clipboard error
+    }
   };
 
   const previewFitClass = settings.fitPhoto ? 'object-contain' : 'object-cover';
   const previewProgressPercent =
     filteredSlides.length > 0 ? ((previewIndex + 1) / filteredSlides.length) * 100 : 100;
-  const modalPreviewSrc = stagedFiles[0]?.dataUrl || uploadUrl.trim();
+  const modalPreviewSrc = stagedFiles[0]?.previewUrl || uploadUrl.trim();
 
   return (
     <div className="min-h-screen w-full bg-dark-surface px-6 md:px-tv-safe py-gutter-xl flex flex-col justify-between gap-gutter-lg">
@@ -273,6 +426,40 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
             <span className="shrink-0 font-mono text-mono-md text-dark-secondary px-3 py-1.5 rounded-full bg-dark-surface-container border border-dark-outline-variant tabular-nums whitespace-nowrap">
               16:9 · TV NATIVE
             </span>
+
+            {authReady &&
+              (user ? (
+                <button
+                  type="button"
+                  onClick={onSignOut}
+                  title={user.email || 'Signed in'}
+                  className="shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-dark-surface-container text-dark-on-surface border border-dark-outline-variant font-label text-label-sm transition-colors duration-focus-snap hover:border-dark-primary cursor-pointer whitespace-nowrap"
+                >
+                  <span
+                    className="material-symbols-outlined text-title-md text-dark-tertiary"
+                    aria-hidden="true"
+                  >
+                    verified_user
+                  </span>
+                  <span className="max-w-36 truncate">{user.email || 'Account'}</span>
+                  <span className="text-dark-on-surface-variant">· Sign Out</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setIsAuthModalOpen(true)}
+                  className="shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-dark-surface-container text-dark-on-surface border border-dark-outline-variant font-label text-label-lg transition-colors duration-focus-snap hover:border-dark-primary cursor-pointer whitespace-nowrap"
+                >
+                  <span
+                    className="material-symbols-outlined text-title-md text-dark-secondary"
+                    aria-hidden="true"
+                  >
+                    login
+                  </span>
+                  <span>Sign In</span>
+                </button>
+              ))}
+
             <button
               type="button"
               onClick={openAddModal}
@@ -298,6 +485,57 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
             </button>
           </div>
         </div>
+
+        {(needsTableSetup || actionNotice || localUnsyncedCount > 0) && (
+          <div className="flex flex-col gap-3 px-4 py-3 rounded-sm bg-dark-surface-container border border-dark-outline-variant">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="font-body text-body-md text-dark-on-surface-variant">
+                {needsTableSetup
+                  ? 'Supabase table "slides" needs setup SQL or permissions. Run the SQL in your Supabase SQL Editor, then click Check Again.'
+                  : actionNotice ||
+                    `${localUnsyncedCount} local photo${localUnsyncedCount === 1 ? '' : 's'} saved only on this device.`}
+              </span>
+              <div className="flex items-center gap-2">
+                {needsTableSetup && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleCopySql}
+                      className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface font-label text-label-sm hover:border-dark-primary transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                        content_copy
+                      </span>
+                      <span>{copiedSql ? 'Copied SQL' : 'Copy Setup SQL'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onRetryCloudLoad}
+                      className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-dark-primary-container text-dark-on-primary-container font-label text-label-sm hover:bg-dark-primary hover:text-dark-on-primary transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <span>Check Again</span>
+                    </button>
+                  </>
+                )}
+                {!needsTableSetup && localUnsyncedCount > 0 && (
+                  <button
+                    type="button"
+                    disabled={isSyncingLocal}
+                    onClick={onSyncLocalSlides}
+                    className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-dark-primary-container text-dark-on-primary-container font-label text-label-sm hover:bg-dark-primary hover:text-dark-on-primary transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                  >
+                    <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                      cloud_upload
+                    </span>
+                    <span>
+                      {isSyncingLocal ? 'Publishing...' : 'Publish to Supabase'}
+                    </span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </header>
 
       {/* Featured Lobby Showcase Banner with Live Slideshow Preview */}
@@ -626,7 +864,7 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                   Add Photo to Album
                 </h2>
                 <p className="font-body text-body-md text-dark-on-surface-variant">
-                  Upload high-resolution photos from your device or paste an image link
+                  Uploads full-resolution 2–3 MB+ original photos to Supabase Storage for public viewing
                 </p>
               </div>
               <button
@@ -679,11 +917,11 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                   <div className="flex flex-col gap-0.5">
                     <span className="font-title text-title-md text-dark-on-surface">
                       {stagedFiles.length === 1
-                        ? stagedFiles[0].name
-                        : `${stagedFiles.length} images selected`}
+                        ? `${stagedFiles[0].name} (${formatFileSizeMb(stagedFiles[0].file.size)})`
+                        : `${stagedFiles.length} original images selected`}
                     </span>
                     <span className="font-mono text-mono-md text-dark-tertiary">
-                      Ready to add · Click to choose different files
+                      Full original quality · Click to choose different files
                     </span>
                   </div>
                 ) : (
@@ -692,7 +930,7 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                       Click to choose image files or drag &amp; drop
                     </span>
                     <span className="font-body text-body-md text-dark-on-surface-variant">
-                      Supports PNG, JPG, WebP at full resolution
+                      Supports original PNG, JPG, WebP up to 25 MB without compression
                     </span>
                   </div>
                 )}
@@ -717,6 +955,7 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                   </span>
                   <input
                     type="url"
+                    maxLength={SLIDE_CONSTRAINTS.SRC_MAX}
                     value={uploadUrl}
                     onChange={(e) => setUploadUrl(e.target.value)}
                     placeholder="https://..."
@@ -733,6 +972,7 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                   </span>
                   <input
                     type="text"
+                    maxLength={SLIDE_CONSTRAINTS.TITLE_MAX}
                     value={uploadTitle}
                     onChange={(e) => setUploadTitle(e.target.value)}
                     placeholder={
@@ -762,16 +1002,113 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-dark-primary-container text-dark-on-primary-container font-label text-label-lg hover:bg-dark-primary hover:text-dark-on-primary transition-colors cursor-pointer"
+                  disabled={isSavingSlides}
+                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-dark-primary-container text-dark-on-primary-container font-label text-label-lg hover:bg-dark-primary hover:text-dark-on-primary transition-colors cursor-pointer disabled:opacity-60"
                 >
                   <span className="material-symbols-outlined text-title-md" aria-hidden="true">
                     add_photo_alternate
                   </span>
                   <span>
-                    {stagedFiles.length > 1
-                      ? `Add ${stagedFiles.length} Photos`
+                    {isSavingSlides
+                      ? 'Uploading...'
+                      : stagedFiles.length > 1
+                      ? `Upload ${stagedFiles.length} Photos`
                       : 'Add to Album'}
                   </span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Supabase Email Sign-In Modal */}
+      {isAuthModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="auth-modal-title"
+          onClick={() => setIsAuthModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-sm bg-dark-surface-container border border-dark-outline-variant p-6 flex flex-col gap-gutter-md"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-4">
+              <h2 id="auth-modal-title" className="font-headline text-headline-md text-dark-on-surface">
+                {authMode === 'signin' ? 'Sign In to Supabase' : 'Create Account'}
+              </h2>
+              <button
+                type="button"
+                aria-label="Close sign in modal"
+                onClick={() => setIsAuthModalOpen(false)}
+                className="w-9 h-9 rounded-full bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface flex items-center justify-center hover:border-dark-primary transition-colors cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                  close
+                </span>
+              </button>
+            </div>
+
+            <form onSubmit={handleAuthFormSubmit} className="flex flex-col gap-gutter-md">
+              <label className="flex flex-col gap-1.5">
+                <span className="font-label text-label-sm text-dark-on-surface-variant">
+                  Email
+                </span>
+                <input
+                  type="email"
+                  required
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="w-full px-4 py-2.5 rounded-sm bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface font-body text-body-md focus:outline-none focus:border-dark-primary"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1.5">
+                <span className="font-label text-label-sm text-dark-on-surface-variant">
+                  Password
+                </span>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full px-4 py-2.5 rounded-sm bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface font-body text-body-md focus:outline-none focus:border-dark-primary"
+                />
+              </label>
+
+              {authError && (
+                <p className="font-body text-body-md text-dark-error" role="alert">
+                  {authError}
+                </p>
+              )}
+
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAuthMode((prev) => (prev === 'signin' ? 'signup' : 'signin'))
+                  }
+                  className="font-label text-label-sm text-dark-secondary hover:underline cursor-pointer"
+                >
+                  {authMode === 'signin'
+                    ? 'Need an account? Sign Up'
+                    : 'Already have an account? Sign In'}
+                </button>
+                <button
+                  type="submit"
+                  disabled={isAuthSubmitting}
+                  className="px-5 py-2.5 rounded-full bg-dark-primary-container text-dark-on-primary-container font-label text-label-lg hover:bg-dark-primary hover:text-dark-on-primary transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  {isAuthSubmitting
+                    ? 'Please wait...'
+                    : authMode === 'signin'
+                    ? 'Sign In'
+                    : 'Create Account'}
                 </button>
               </div>
             </form>

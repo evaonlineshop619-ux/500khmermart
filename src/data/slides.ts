@@ -1,3 +1,10 @@
+import sadoerWineRedImg from '../assets/images/sadoer_wine_red_1797420735061.jpg';
+import sadoerPurpleMintImg from '../assets/images/sadoer_purple_mint_1797420735729.jpg';
+import travertineLightImg from '../assets/images/travertine_light_1797420733740.jpg';
+import botanicalSlateImg from '../assets/images/botanical_slate_1797420736958.jpg';
+import terracottaObsidianImg from '../assets/images/terracotta_obsidian_1797420736425.jpg';
+import maplePavilionImg from '../assets/images/maple_pavilion_1797420735282.jpg';
+
 export type CollectionCategory = 'all' | 'campaigns' | 'architecture' | 'botanical';
 
 export type TransitionStyle =
@@ -11,6 +18,18 @@ export type TransitionSpeedMs = 300 | 600 | 1000;
 
 export type ScreenView = 'browser' | 'playback' | 'settings';
 
+export const SLIDE_CONSTRAINTS = {
+  ID_MAX: 128,
+  ID_PATTERN: /^[a-zA-Z0-9_-]+$/,
+  TITLE_MAX: 140,
+  LOCATION_MAX: 120,
+  COLLECTION_LABEL_MAX: 60,
+  SRC_MAX: 920000,
+  SRC_PATTERN:
+    /^(https?:\/\/.+|data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+|\/assets\/.+|\/src\/assets\/.+)$/,
+  HIDDEN_BUILTINS_MAX: 20,
+} as const;
+
 export interface SlideItem {
   id: string;
   category: Exclude<CollectionCategory, 'all'>;
@@ -20,7 +39,12 @@ export interface SlideItem {
   cardLocation: string;
   location: string;
   src: string;
+  storagePath?: string;
   isCustom?: boolean;
+  ownerId?: string;
+  visibility?: 'public' | 'private';
+  createdAtMs?: number;
+  source?: 'builtin' | 'cloud' | 'local';
 }
 
 export interface SlideshowSettings {
@@ -59,7 +83,8 @@ export const SLIDES: SlideItem[] = [
     title: 'Sadoer Wine Red Hair Care Campaign',
     cardLocation: 'Seoul Flagship Studio',
     location: 'Seoul Flagship Studio',
-    src: 'https://lh3.googleusercontent.com/aida/ALJJyrD9eywCfQozBzH-xMbg__lARTGxtmS9CjuRNxkoSPRlsItyC_h9SiNkSkxbAxwqskZ8r6Nbr29j6H0NgBg3FsLBSHXOWbKUprf3ID3Qmip8cRWEKfxkU6fFIvXjzUDWenrYVuwsLbHM7YXItR1AZmII5ojFZnonXB-Bfg53pspDNweKsyHQtux-VkwTqod5sjRUt8bzGxWHGrK19OhJsdyirldnZyKny5qZArT2RlB82PyP3bt1ukPA6Q=s0',
+    src: sadoerWineRedImg,
+    source: 'builtin',
   },
   {
     id: 'sadoer-purple-mint',
@@ -69,7 +94,8 @@ export const SLIDES: SlideItem[] = [
     title: 'Sadoer Purple Grass Mint Relief',
     cardLocation: 'Botanical Lobby Display',
     location: 'Botanical Lobby Display',
-    src: 'https://lh3.googleusercontent.com/aida/ALJJyrBs6TCxGwC61OzdLs03QwgiBfJ574tmCvnvyKfKIihPp6usEijeVz3T5C51tC9RStlcUeUCKyLtiAPjiru4tkqoxWMCXdvxs4bvJc62HzL9pSOrAj2ZUUz1XaSax7HRQggiuYIkQvBgIsne9K6z1V6Nss53BK5MiQbiMa4UJGt4HJSW-NoRiji1xOS-y2DxIh81-Rvc-M9owhFmgxVYrtrw4ekxxT6ART0ZZe_K0BO9ZYTLZ1j7JSgK=s0',
+    src: sadoerPurpleMintImg,
+    source: 'builtin',
   },
   {
     id: 'travertine-light',
@@ -79,7 +105,8 @@ export const SLIDES: SlideItem[] = [
     title: 'Travertine Light & Bronze Study',
     cardLocation: 'Kunsthalle Zurich',
     location: 'Kunsthalle Gallery, Zurich',
-    src: 'https://lh3.googleusercontent.com/aida/ALJJyrAovm_-f-NxWwVJngjz1axMxJX8RDER8L63L-BvmPRbxjYIrbXRahWsNtsGbQ5IwGVKEhcIHeZZ_ZzGOYlPkiMhfmNSJbn9uNQU_DA5w8OtOo9Mmw1bPCjresUY_SwNdMbukXo6v5tOViTjoI8bY4PDfSGEDtQjIZZtRwnFPG1-3BjQxnShR3q1VywXsWh0SkSXozM-zw7QorBmBU4xs2y7v8Ge9mYsHdKMSdoa2qHK98ttd6y_Wg2ozo6KyTAfa0KeIpv4F5s=s0',
+    src: travertineLightImg,
+    source: 'builtin',
   },
   {
     id: 'botanical-slate',
@@ -89,7 +116,8 @@ export const SLIDES: SlideItem[] = [
     title: 'Eucalyptus & Slate Apothecary',
     cardLocation: 'Atelier Copenhagen',
     location: 'Atelier North Wing, Copenhagen',
-    src: 'https://lh3.googleusercontent.com/aida/ALJJyrAVTOHrCh5kNboZkYMIzgRkqknHwLVQL-7i9jPqGHz1fTu6PWBZSWM88hnaNnDAw2oP4o9cEdlk_5MAlSKz2y20MBCsweWS3AItZuucIOcwq7GXPoZTYHctAnGM3ofzCY54nHjgs4s76iYS0IoVDAZelC3UVimVhkZQBpvlECUAEMHD6NSbFHODA9cg8NkG8G8rrwhJMcgGmbN5Weal09_foA_2NiJXH_jdE21B8NS5yRt1KU_ltqNJSIgpwE6mlA=s0',
+    src: botanicalSlateImg,
+    source: 'builtin',
   },
   {
     id: 'terracotta-obsidian',
@@ -99,7 +127,8 @@ export const SLIDES: SlideItem[] = [
     title: 'Terracotta & Obsidian Vessels',
     cardLocation: 'Design Pavilion, Milan',
     location: 'Design Pavilion, Milan',
-    src: 'https://lh3.googleusercontent.com/aida/ALJJyrBytvKZGzWeBTP6YO3qnsSO8igKt-euo1cFZli7IZEfPHhWwEdSsQeL_kDh-dVVuMEIVrQBpnviw0XfpDu5pFAyVA7y35eaQPPuOYRhWgzeBVYil8Z_jMeQuBHbEgPi3UvyslFNXjomSViQZC8qXv9iLxIs5WqHGXe3dTyFAL5N0dhWdGSkrDIvSl7PVUlt2O0GAkFHKfrECJm9JIN7JfB3ikYwyS7fQKePYPeAdNxfTapDhQ1pb1EmohkHicpONFU=s0',
+    src: terracottaObsidianImg,
+    source: 'builtin',
   },
   {
     id: 'maple-pavilion',
@@ -109,9 +138,16 @@ export const SLIDES: SlideItem[] = [
     title: 'Maple Pavilion at Twilight',
     cardLocation: 'Higashiyama, Kyoto',
     location: 'Higashiyama Ward, Kyoto',
-    src: 'https://lh3.googleusercontent.com/aida/ALJJyrBqqNbGpbVgZIe5G-Y-p9e7TloxDdq4F9gvyep3ZQ9hAuQnZ45laLiaSMRmYg5P1S7eEsoE8tLaRARBfLoXkpQxcRUu9VIwhoQoB-b4VEopffP-_AmFRmoLUJAFq5Zt1d30yIeJ0md4XbPy_QwxHwpP21GKlz3-HjptcPbk40b7pzZIGulPNi6Li2XDpScQjgdOiSLRu_u3x20SWdKAy_MdYmFoPrs0xmsD1na96VMG0zwnYAxYARmUvKIoFNZ7=s0',
+    src: maplePavilionImg,
+    source: 'builtin',
   },
 ];
+
+export function clampNonEmpty(value: string, fallback: string, maxLen: number): string {
+  const trimmed = value.trim();
+  const base = trimmed.length > 0 ? trimmed : fallback;
+  return base.slice(0, maxLen);
+}
 
 const SETTINGS_STORAGE_KEY = 'atelier_frame_settings_v1';
 

@@ -1,0 +1,172 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'evaonlineshop619@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // Validation Blueprint: Slide
+    function isValidSlide(data) {
+      return data.keys().hasAll([
+          'title',
+          'cardTitle',
+          'location',
+          'cardLocation',
+          'category',
+          'collectionLabel',
+          'src',
+          'visibility',
+          'ownerId',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title',
+          'cardTitle',
+          'location',
+          'cardLocation',
+          'category',
+          'collectionLabel',
+          'src',
+          'visibility',
+          'ownerId',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.cardTitle is string && data.cardTitle.size() >= 1 && data.cardTitle.size() <= 140
+        && data.location is string && data.location.size() >= 1 && data.location.size() <= 120
+        && data.cardLocation is string && data.cardLocation.size() >= 1 && data.cardLocation.size() <= 120
+        && data.category is string && data.category in ['campaigns', 'architecture', 'botanical']
+        && data.collectionLabel is string && data.collectionLabel.size() >= 1 && data.collectionLabel.size() <= 60
+        && data.src is string
+        && data.src.size() >= 1
+        && data.src.size() <= 920000
+        && data.src.matches('^(https?://.+|data:image/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+|/assets/.+|/src/assets/.+)$')
+        && data.visibility is string && data.visibility in ['public', 'private']
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: AlbumConfig
+    function isValidAlbumConfig(data) {
+      return data.keys().hasAll(['visibility', 'hiddenBuiltInIds', 'ownerId', 'updatedAt'])
+        && data.keys().hasOnly(['visibility', 'hiddenBuiltInIds', 'ownerId', 'updatedAt'])
+        && data.visibility is string && data.visibility == 'public'
+        && data.hiddenBuiltInIds is list
+        && data.hiddenBuiltInIds.size() <= 20
+        && (
+          data.hiddenBuiltInIds.size() == 0 ||
+          (
+            data.hiddenBuiltInIds[0] is string &&
+            data.hiddenBuiltInIds[0].size() >= 1 &&
+            data.hiddenBuiltInIds[0].size() <= 128
+          )
+        )
+        && isValidId(data.ownerId)
+        && data.updatedAt is timestamp;
+    }
+
+    match /slides/{slideId} {
+      allow get: if isValidId(slideId) && (
+        existing().visibility == 'public' ||
+        (isSignedIn() && existing().ownerId == request.auth.uid) ||
+        isAdmin()
+      );
+
+      allow list: if existing().visibility == 'public' ||
+        (isSignedIn() && existing().ownerId == request.auth.uid) ||
+        isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(slideId)
+        && isValidSlide(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(slideId)
+        && isValidSlide(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'cardTitle',
+              'location',
+              'cardLocation',
+              'category',
+              'collectionLabel',
+              'visibility',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(slideId)
+        && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /albumConfig/{configId} {
+      allow get: if isValidId(configId) && configId == 'display' && (resource == null || existing().visibility == 'public');
+      allow list: if false;
+
+      allow create: if isAdmin()
+        && configId == 'display'
+        && isValidAlbumConfig(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && configId == 'display'
+        && isValidAlbumConfig(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['hiddenBuiltInIds', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && request.auth.uid == adminId;
+      allow list, create, update, delete: if false;
+    }
+  }
+}

@@ -1,0 +1,157 @@
+{
+  "entities": {
+    "Slide": {
+      "title": "Slide",
+      "description": "A 16:9 photo slide stored for public or personal slideshow display.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Full slide title displayed in playback and preview.",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "cardTitle": {
+          "type": "string",
+          "description": "Compact card title shown in the album browser grid.",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "location": {
+          "type": "string",
+          "description": "Full location or studio subtitle.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "cardLocation": {
+          "type": "string",
+          "description": "Compact location label on grid cards.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "enum": ["campaigns", "architecture", "botanical"],
+          "description": "Collection category key.",
+          "maxLength": 20
+        },
+        "collectionLabel": {
+          "type": "string",
+          "description": "Human-readable collection name.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "src": {
+          "type": "string",
+          "description": "Public HTTP(S) image URL or compressed base64 data image URI.",
+          "minLength": 1,
+          "maxLength": 920000,
+          "pattern": "^(https?://.+|data:image/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+|/assets/.+|/src/assets/.+)$"
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public", "private"],
+          "description": "Whether the slide is publicly visible when the app is published.",
+          "maxLength": 16
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the slide creator.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "title",
+        "cardTitle",
+        "location",
+        "cardLocation",
+        "category",
+        "collectionLabel",
+        "src",
+        "visibility",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AlbumConfig": {
+      "title": "AlbumConfig",
+      "description": "Shared public display configuration tracking built-in slide removals.",
+      "type": "object",
+      "properties": {
+        "visibility": {
+          "type": "string",
+          "enum": ["public"],
+          "description": "Public visibility marker for display config.",
+          "maxLength": 16
+        },
+        "hiddenBuiltInIds": {
+          "type": "array",
+          "description": "Bounded list (max 20) of built-in slide IDs hidden from public display."
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the admin who initialized the display config.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last display config update."
+        }
+      },
+      "required": ["visibility", "hiddenBuiltInIds", "ownerId", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Read-only admin membership marker keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "maxLength": 16
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/slides/{slideId}": {
+      "schema": {
+        "$ref": "#/entities/Slide"
+      },
+      "description": "Slideshow photo records synced across browsers and visible publicly when visibility is public."
+    },
+    "/albumConfig/{configId}": {
+      "schema": {
+        "$ref": "#/entities/AlbumConfig"
+      },
+      "description": "Public display configuration document (/albumConfig/display) storing hidden built-in slide IDs."
+    },
+    "/admins/{adminId}": {
+      "schema": {
+        "$ref": "#/entities/AdminUser"
+      },
+      "description": "Admin role records keyed by Firebase Auth UID."
+    }
+  }
+}
