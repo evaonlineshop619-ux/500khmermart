@@ -1,0 +1,407 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  SlideIntervalSeconds,
+  SlideItem,
+  SlideshowSettings,
+  TransitionSpeedMs,
+  TransitionStyle,
+} from '../data/slides';
+import { SlideImage } from './SlideImage';
+
+interface TransitionSettingsProps {
+  slides: SlideItem[];
+  activeSlidesCount: number;
+  settings: SlideshowSettings;
+  onUpdateSettings: (patch: Partial<SlideshowSettings>) => void;
+  onBackToPlayback: () => void;
+  onSaveAndResume: () => void;
+  onOpenBrowser: () => void;
+}
+
+const TRANSITION_OPTIONS: {
+  id: TransitionStyle;
+  icon: string;
+  description: string;
+}[] = [
+  {
+    id: 'Crossfade',
+    icon: 'blur_on',
+    description: 'Smooth opacity dissolve between frames',
+  },
+  {
+    id: 'Gentle Pan & Zoom',
+    icon: 'zoom_in',
+    description: 'Subtle gallery drift across 16:9 photos',
+  },
+  {
+    id: 'Slide Push',
+    icon: 'swipe',
+    description: 'Crisp horizontal widescreen glide',
+  },
+  {
+    id: 'Instant Cut',
+    icon: 'bolt',
+    description: 'Zero-delay museum frame swap',
+  },
+];
+
+const INTERVAL_OPTIONS: SlideIntervalSeconds[] = [5, 8, 12, 20, 30];
+
+const SPEED_OPTIONS: { value: TransitionSpeedMs; label: string }[] = [
+  { value: 300, label: 'Fast · 300ms' },
+  { value: 600, label: 'Balanced · 600ms' },
+  { value: 1000, label: 'Slow · 1000ms' },
+];
+
+export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
+  slides,
+  activeSlidesCount,
+  settings,
+  onUpdateSettings,
+  onBackToPlayback,
+  onSaveAndResume,
+  onOpenBrowser,
+}) => {
+  const previewPool = slides.slice(0, 3);
+  const [previewIdx, setPreviewIdx] = useState(0);
+  const [prevPreviewIdx, setPrevPreviewIdx] = useState<number | null>(null);
+  const [isAnimatingPreview, setIsAnimatingPreview] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const triggerPreviewTest = () => {
+    if (previewPool.length === 0) return;
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+
+    const nextIdx = (previewIdx + 1) % previewPool.length;
+    if (settings.transitionStyle === 'Instant Cut') {
+      setPrevPreviewIdx(null);
+      setIsAnimatingPreview(false);
+      setPreviewIdx(nextIdx);
+      return;
+    }
+
+    setPrevPreviewIdx(previewIdx);
+    setPreviewIdx(nextIdx);
+    setIsAnimatingPreview(true);
+    timerRef.current = window.setTimeout(() => {
+      setIsAnimatingPreview(false);
+      setPrevPreviewIdx(null);
+    }, settings.speedMs);
+  };
+
+  const previewSlide = previewPool[previewIdx] || slides[0];
+  const outgoingPreviewSlide = prevPreviewIdx !== null ? previewPool[prevPreviewIdx] : null;
+  const fitClass = settings.fitPhoto ? 'object-contain' : 'object-cover';
+
+  const behaviorToggles: {
+    key: keyof Pick<
+      SlideshowSettings,
+      'fitPhoto' | 'continuousLoop' | 'autoHideControls' | 'showPlaque'
+    >;
+    label: string;
+    value: boolean;
+  }[] = [
+    {
+      key: 'fitPhoto',
+      label: 'Fit photo without cropping',
+      value: settings.fitPhoto,
+    },
+    {
+      key: 'continuousLoop',
+      label: 'Continuous lobby loop',
+      value: settings.continuousLoop,
+    },
+    {
+      key: 'autoHideControls',
+      label: 'Auto-hide controls on idle',
+      value: settings.autoHideControls,
+    },
+    {
+      key: 'showPlaque',
+      label: 'Show title & location plaque',
+      value: settings.showPlaque,
+    },
+  ];
+
+  return (
+    <div className="min-h-screen w-full bg-dark-surface px-6 md:px-tv-safe py-gutter-xl flex flex-col justify-between gap-gutter-lg">
+      {/* Top TV Header */}
+      <header className="flex flex-wrap items-center justify-between gap-gutter-lg shrink-0">
+        <div className="flex flex-wrap items-center gap-gutter-md">
+          <button
+            type="button"
+            onClick={onBackToPlayback}
+            className="shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-lg transition-colors duration-focus-snap ease-focus-snap hover:bg-dark-surface-container-highest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+              arrow_back
+            </span>
+            <span>Back to Playback</span>
+          </button>
+          <div className="flex flex-col">
+            <h1 className="font-headline text-headline-md text-dark-on-surface">
+              Transition Settings
+            </h1>
+            <p className="font-body text-body-md text-dark-on-surface-variant">
+              Configure 16:9 slide pacing, motion style, and display behavior
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-gutter-md shrink-0">
+          <span className="shrink-0 font-mono text-mono-md text-dark-secondary px-3 py-1.5 rounded-full bg-dark-surface-container border border-dark-outline-variant tabular-nums whitespace-nowrap">
+            16:9 · TV NATIVE
+          </span>
+          <button
+            type="button"
+            onClick={onSaveAndResume}
+            className="shrink-0 inline-flex items-center justify-center gap-2.5 px-6 py-3 rounded-full bg-dark-primary-container text-dark-on-primary-container font-label text-label-lg transition-colors duration-focus-snap ease-focus-snap hover:bg-dark-primary hover:text-dark-on-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+              check
+            </span>
+            <span>Save &amp; Resume</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Main 12-Column Settings Grid */}
+      <main className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl flex-1 items-start">
+        {/* Left 7 Columns: Transition Style, Timing & Display Toggles */}
+        <div className="lg:col-span-7 flex flex-col gap-gutter-lg">
+          {/* Section 1: Transition Style */}
+          <section className="flex flex-col gap-gutter-md p-6 rounded-sm bg-dark-surface-container-low border border-dark-outline-variant">
+            <div className="flex items-center justify-between">
+              <h2 className="font-title text-title-lg text-dark-on-surface">Transition Style</h2>
+              <span className="font-mono text-mono-md text-dark-secondary">4 PRESETS</span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+              {TRANSITION_OPTIONS.map((option) => {
+                const active = settings.transitionStyle === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onUpdateSettings({ transitionStyle: option.id })}
+                    className={`text-left p-4 rounded-sm bg-dark-surface-container flex items-start gap-gutter-md transition-colors duration-focus-snap ease-focus-snap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary cursor-pointer ${
+                      active
+                        ? 'border-2 border-dark-primary'
+                        : 'border border-dark-outline-variant hover:border-dark-primary'
+                    }`}
+                  >
+                    <span
+                      className={`material-symbols-outlined text-title-lg shrink-0 ${
+                        active ? 'text-dark-secondary' : 'text-dark-on-surface-variant'
+                      }`}
+                      aria-hidden="true"
+                    >
+                      {option.icon}
+                    </span>
+                    <div className="flex flex-col gap-gutter-xs">
+                      <span className="font-title text-title-md text-dark-on-surface">
+                        {option.id}
+                      </span>
+                      <span className="font-body text-body-md text-dark-on-surface-variant">
+                        {option.description}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Section 2: Slide Interval & Transition Speed */}
+          <section className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-lg p-6 rounded-sm bg-dark-surface-container-low border border-dark-outline-variant">
+            <div className="flex flex-col gap-gutter-md">
+              <h2 className="font-title text-title-lg text-dark-on-surface">Slide Interval</h2>
+              <div className="flex flex-wrap items-center gap-gutter-sm">
+                {INTERVAL_OPTIONS.map((sec) => {
+                  const active = settings.intervalSeconds === sec;
+                  return (
+                    <button
+                      key={sec}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => onUpdateSettings({ intervalSeconds: sec })}
+                      className={`shrink-0 px-4 py-2 rounded-full bg-dark-surface-container-high text-dark-on-surface font-mono text-mono-md tabular-nums transition-colors duration-focus-snap hover:border-dark-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary cursor-pointer ${
+                        active
+                          ? 'border-2 border-dark-primary'
+                          : 'border border-dark-outline-variant'
+                      }`}
+                    >
+                      {sec}s
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-gutter-md">
+              <h2 className="font-title text-title-lg text-dark-on-surface">Transition Speed</h2>
+              <div className="flex flex-wrap items-center gap-gutter-sm">
+                {SPEED_OPTIONS.map((opt) => {
+                  const active = settings.speedMs === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => onUpdateSettings({ speedMs: opt.value })}
+                      className={`shrink-0 px-4 py-2 rounded-full bg-dark-surface-container-high text-dark-on-surface font-label text-label-sm transition-colors duration-focus-snap hover:border-dark-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer ${
+                        active
+                          ? 'border-2 border-dark-primary'
+                          : 'border border-dark-outline-variant'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+
+          {/* Section 3: Display & Loop Behavior */}
+          <section className="flex flex-col gap-gutter-sm p-6 rounded-sm bg-dark-surface-container-low border border-dark-outline-variant">
+            <h2 className="font-title text-title-lg text-dark-on-surface mb-1">
+              Display &amp; Loop Behavior
+            </h2>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+              {behaviorToggles.map((toggle) => (
+                <button
+                  key={toggle.key}
+                  type="button"
+                  aria-pressed={toggle.value}
+                  onClick={() => onUpdateSettings({ [toggle.key]: !toggle.value })}
+                  className="flex items-center justify-between gap-gutter-md p-3.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant hover:border-dark-primary transition-colors duration-focus-snap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary text-left cursor-pointer"
+                >
+                  <span className="font-body text-body-md text-dark-on-surface">
+                    {toggle.label}
+                  </span>
+                  <span
+                    className={`font-mono text-mono-md shrink-0 ${
+                      toggle.value ? 'text-dark-tertiary' : 'text-dark-on-surface-variant'
+                    }`}
+                  >
+                    {toggle.value ? 'ON' : 'OFF'}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        </div>
+
+        {/* Right 5 Columns: Live 16:9 Transition Preview */}
+        <aside className="lg:col-span-5 flex flex-col gap-gutter-md p-6 rounded-sm bg-dark-surface-container-low border border-dark-outline-variant">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-title text-title-lg text-dark-on-surface">Live 16:9 Preview</h2>
+            <span className="font-mono text-mono-md text-dark-secondary tabular-nums">
+              {settings.transitionStyle} · {settings.speedMs}ms
+            </span>
+          </div>
+
+          <div className="aspect-video w-full rounded-xs bg-dark-surface-container-lowest border border-dark-outline-variant overflow-hidden relative flex items-center justify-center">
+            {isAnimatingPreview && outgoingPreviewSlide && (
+              <div
+                className="absolute inset-0 w-full h-full flex items-center justify-center"
+                style={{
+                  animation:
+                    settings.transitionStyle === 'Slide Push'
+                      ? `slide-push-out-next ${settings.speedMs}ms ease-in-out forwards`
+                      : `slide-fade-out ${settings.speedMs}ms ease-in-out forwards`,
+                }}
+              >
+                <SlideImage
+                  src={outgoingPreviewSlide.src}
+                  alt="Outgoing preview slide"
+                  title={outgoingPreviewSlide.title}
+                  location={outgoingPreviewSlide.location}
+                  className={`w-full h-full ${fitClass} object-center`}
+                />
+              </div>
+            )}
+            {previewSlide && (
+              <div
+                key={previewSlide.id}
+                className="w-full h-full flex items-center justify-center"
+                style={{
+                  animation:
+                    settings.transitionStyle === 'Slide Push' && isAnimatingPreview
+                      ? `slide-push-in-next ${settings.speedMs}ms ease-in-out forwards`
+                      : settings.transitionStyle === 'Crossfade' && isAnimatingPreview
+                      ? `slide-fade-in ${settings.speedMs}ms ease-in-out forwards`
+                      : settings.transitionStyle === 'Gentle Pan & Zoom'
+                      ? isAnimatingPreview
+                        ? `slide-fade-in ${settings.speedMs}ms ease-in-out, gentle-pan-zoom ${settings.intervalSeconds}s ease-out forwards`
+                        : `gentle-pan-zoom ${settings.intervalSeconds}s ease-out forwards`
+                      : undefined,
+                }}
+              >
+                <SlideImage
+                  src={previewSlide.src}
+                  alt="Live 16:9 transition preview"
+                  title={previewSlide.title}
+                  location={previewSlide.location}
+                  className={`w-full h-full ${fitClass} object-center`}
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-gutter-md pt-gutter-xs">
+            <div className="flex flex-col gap-0.5">
+              <span className="font-title text-title-md text-dark-on-surface">
+                Active Configuration
+              </span>
+              <span className="font-mono text-mono-md text-dark-on-surface-variant tabular-nums">
+                {settings.transitionStyle} · {settings.intervalSeconds}s · {settings.speedMs}ms ·{' '}
+                {settings.fitPhoto ? 'Fit' : 'Fill'}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={triggerPreviewTest}
+              className="shrink-0 inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-lg transition-colors duration-focus-snap ease-focus-snap hover:border-dark-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer"
+            >
+              <span
+                className="material-symbols-outlined text-title-md text-dark-secondary"
+                aria-hidden="true"
+              >
+                play_circle
+              </span>
+              <span>Test Transition</span>
+            </button>
+          </div>
+        </aside>
+      </main>
+
+      {/* Bottom TV Navigation Hint */}
+      <footer className="flex flex-wrap items-center justify-between gap-gutter-md pt-gutter-sm border-t border-dark-outline-variant shrink-0">
+        <button
+          type="button"
+          onClick={onOpenBrowser}
+          className="inline-flex items-center gap-2 font-label text-label-lg text-dark-on-surface-variant hover:text-dark-on-surface transition-colors duration-focus-snap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary rounded-sm cursor-pointer"
+        >
+          <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+            grid_view
+          </span>
+          <span>Open TV Album Browser</span>
+        </button>
+        <span className="font-mono text-mono-md text-dark-on-surface-variant tabular-nums">
+          Changes apply to all {activeSlidesCount} slides in the active lobby loop
+        </span>
+      </footer>
+    </div>
+  );
+};

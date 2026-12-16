@@ -1,0 +1,444 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  SlideIntervalSeconds,
+  SlideItem,
+  SlideshowSettings,
+} from '../data/slides';
+import { SlideImage } from './SlideImage';
+
+interface SlideshowPlaybackProps {
+  slides: SlideItem[];
+  currentIndex: number;
+  settings: SlideshowSettings;
+  onIndexChange: (nextIndex: number) => void;
+  onUpdateSettings: (patch: Partial<SlideshowSettings>) => void;
+  onOpenSettings: () => void;
+  onBrowseAlbums: () => void;
+}
+
+const INTERVAL_CYCLE: SlideIntervalSeconds[] = [5, 8, 12, 20, 30];
+
+function pad2(n: number): string {
+  return n < 10 ? `0${n}` : String(n);
+}
+
+export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
+  slides,
+  currentIndex,
+  settings,
+  onIndexChange,
+  onUpdateSettings,
+  onOpenSettings,
+  onBrowseAlbums,
+}) => {
+  const safeIndex =
+    slides.length > 0 ? ((currentIndex % slides.length) + slides.length) % slides.length : 0;
+  const activeSlide = slides[safeIndex];
+
+  const [isPaused, setIsPaused] = useState(false);
+  const [isPure, setIsPure] = useState(!settings.showPlaque);
+  const [osdVisible, setOsdVisible] = useState(false);
+  const [isNativeFullscreen, setIsNativeFullscreen] = useState(() =>
+    typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false
+  );
+  const [isTransitioning, setIsTransitioning] = useState(false);
+  const [slideDirection, setSlideDirection] = useState<'next' | 'prev'>('next');
+  const [prevSlide, setPrevSlide] = useState<SlideItem | null>(null);
+
+  const idleTimerRef = useRef<number | null>(null);
+  const transitionTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      setIsNativeFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
+  }, []);
+
+  useEffect(() => {
+    setIsPure(!settings.showPlaque);
+  }, [settings.showPlaque]);
+
+  const revealOsdTemporarily = useCallback(() => {
+    setOsdVisible(true);
+    if (idleTimerRef.current !== null) {
+      window.clearTimeout(idleTimerRef.current);
+    }
+    idleTimerRef.current = window.setTimeout(() => {
+      setOsdVisible(false);
+    }, 3000);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (idleTimerRef.current !== null) window.clearTimeout(idleTimerRef.current);
+      if (transitionTimerRef.current !== null) window.clearTimeout(transitionTimerRef.current);
+    };
+  }, []);
+
+  const triggerSlideTransition = useCallback(
+    (targetIdx: number, direction: 'next' | 'prev') => {
+      if (slides.length <= 1) return;
+      const normalized = ((targetIdx % slides.length) + slides.length) % slides.length;
+      if (normalized === safeIndex) return;
+
+      if (settings.transitionStyle === 'Instant Cut') {
+        setPrevSlide(null);
+        setIsTransitioning(false);
+        onIndexChange(normalized);
+        return;
+      }
+
+      setSlideDirection(direction);
+      setPrevSlide(activeSlide);
+      setIsTransitioning(true);
+      onIndexChange(normalized);
+
+      if (transitionTimerRef.current !== null) {
+        window.clearTimeout(transitionTimerRef.current);
+      }
+      transitionTimerRef.current = window.setTimeout(() => {
+        setIsTransitioning(false);
+        setPrevSlide(null);
+      }, settings.speedMs);
+    },
+    [slides.length, safeIndex, settings.transitionStyle, settings.speedMs, activeSlide, onIndexChange]
+  );
+
+  const goNext = useCallback(() => {
+    if (slides.length === 0) return;
+    if (!settings.continuousLoop && safeIndex >= slides.length - 1) {
+      setIsPaused(true);
+      return;
+    }
+    triggerSlideTransition(safeIndex + 1, 'next');
+  }, [slides.length, settings.continuousLoop, safeIndex, triggerSlideTransition]);
+
+  const goPrev = useCallback(() => {
+    if (slides.length === 0) return;
+    triggerSlideTransition(safeIndex - 1, 'prev');
+  }, [slides.length, safeIndex, triggerSlideTransition]);
+
+  useEffect(() => {
+    if (isPaused || slides.length <= 1) return;
+    const timer = window.setInterval(() => {
+      goNext();
+    }, settings.intervalSeconds * 1000);
+    return () => window.clearInterval(timer);
+  }, [isPaused, slides.length, settings.intervalSeconds, goNext]);
+
+  const togglePause = useCallback(() => {
+    setIsPaused((prev) => !prev);
+    revealOsdTemporarily();
+  }, [revealOsdTemporarily]);
+
+  const toggleFit = useCallback(() => {
+    onUpdateSettings({ fitPhoto: !settings.fitPhoto });
+    revealOsdTemporarily();
+  }, [onUpdateSettings, settings.fitPhoto, revealOsdTemporarily]);
+
+  const togglePure = useCallback(() => {
+    setIsPure((prev) => !prev);
+    revealOsdTemporarily();
+  }, [revealOsdTemporarily]);
+
+  const cycleInterval = useCallback(() => {
+    const idx = INTERVAL_CYCLE.indexOf(settings.intervalSeconds);
+    const nextInterval = INTERVAL_CYCLE[(idx + 1) % INTERVAL_CYCLE.length];
+    onUpdateSettings({ intervalSeconds: nextInterval });
+    revealOsdTemporarily();
+  }, [settings.intervalSeconds, onUpdateSettings, revealOsdTemporarily]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        goNext();
+        revealOsdTemporarily();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        goPrev();
+        revealOsdTemporarily();
+      } else if (e.key === ' ') {
+        e.preventDefault();
+        togglePause();
+      } else if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        toggleFit();
+      } else if (e.key === 'h' || e.key === 'H') {
+        e.preventDefault();
+        togglePure();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        onBrowseAlbums();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [goNext, goPrev, togglePause, toggleFit, togglePure, onBrowseAlbums, revealOsdTemporarily]);
+
+  if (!activeSlide) {
+    return null;
+  }
+
+  const fitClass = settings.fitPhoto ? 'object-contain' : 'object-cover';
+  const showControls = !settings.autoHideControls || isPaused || osdVisible;
+  const showDockNav = !isNativeFullscreen && (!settings.autoHideControls || isPaused);
+  const progressPercent = ((safeIndex + 1) / slides.length) * 100;
+
+  return (
+    <main
+      id="tv-stage"
+      data-paused={isPaused ? 'true' : 'false'}
+      data-pure={isPure ? 'true' : 'false'}
+      onMouseMove={revealOsdTemporarily}
+      className="group relative w-full min-h-screen bg-dark-surface-container-lowest overflow-hidden flex flex-col justify-between"
+    >
+      {/* Full-Screen Centered 16:9 Photo Stage */}
+      <div className="absolute inset-0 z-10 w-full h-full flex items-center justify-center overflow-hidden">
+        {/* Outgoing frame during transition */}
+        {isTransitioning && prevSlide && settings.transitionStyle === 'Slide Push' && (
+          <div
+            className="absolute inset-0 w-full h-full flex items-center justify-center"
+            style={{
+              animation: `${
+                slideDirection === 'next' ? 'slide-push-out-next' : 'slide-push-out-prev'
+              } ${settings.speedMs}ms ease-in-out forwards`,
+            }}
+          >
+            <SlideImage
+              src={prevSlide.src}
+              alt={prevSlide.title}
+              title={prevSlide.title}
+              location={prevSlide.location}
+              className={`w-full h-full ${fitClass} object-center`}
+            />
+          </div>
+        )}
+
+        {isTransitioning && prevSlide && settings.transitionStyle !== 'Slide Push' && (
+          <div
+            className="absolute inset-0 w-full h-full flex items-center justify-center"
+            style={{
+              animation: `slide-fade-out ${settings.speedMs}ms ease-in-out forwards`,
+            }}
+          >
+            <SlideImage
+              src={prevSlide.src}
+              alt={prevSlide.title}
+              title={prevSlide.title}
+              location={prevSlide.location}
+              className={`w-full h-full ${fitClass} object-center`}
+            />
+          </div>
+        )}
+
+        {/* Active Slide Frame */}
+        <div
+          key={activeSlide.id}
+          className={`w-full h-full flex items-center justify-center ${
+            settings.transitionStyle === 'Gentle Pan & Zoom' && !isPaused
+              ? 'animate-gentle-pan'
+              : ''
+          }`}
+          style={{
+            animation:
+              settings.transitionStyle === 'Slide Push' && isTransitioning
+                ? `${
+                    slideDirection === 'next' ? 'slide-push-in-next' : 'slide-push-in-prev'
+                  } ${settings.speedMs}ms ease-in-out forwards`
+                : settings.transitionStyle === 'Crossfade' && isTransitioning
+                ? `slide-fade-in ${settings.speedMs}ms ease-in-out forwards`
+                : settings.transitionStyle === 'Gentle Pan & Zoom'
+                ? isTransitioning
+                  ? `slide-fade-in ${settings.speedMs}ms ease-in-out, gentle-pan-zoom ${settings.intervalSeconds}s ease-out forwards`
+                  : isPaused
+                  ? 'none'
+                  : `gentle-pan-zoom ${settings.intervalSeconds}s ease-out forwards`
+                : undefined,
+          }}
+        >
+          <SlideImage
+            src={activeSlide.src}
+            alt={activeSlide.title}
+            title={activeSlide.title}
+            location={activeSlide.location}
+            className={`w-full h-full ${fitClass} object-center`}
+          />
+        </div>
+      </div>
+
+      {/* Top Safe-Zone: Hidden Playback Status Pill (Top-Right) */}
+      <header className="relative z-20 w-full px-6 md:px-tv-safe pt-gutter-lg flex items-center justify-end shrink-0">
+        <div
+          className="hidden items-center gap-gutter-sm px-4 py-2 rounded-full bg-dark-surface-container/90 border border-dark-outline-variant"
+        >
+          <span
+            className={`w-2 h-2 rounded-full ${
+              isPaused ? 'bg-dark-secondary' : 'bg-dark-tertiary'
+            }`}
+            aria-hidden="true"
+          />
+          <span className="font-mono text-mono-md text-dark-on-surface tabular-nums whitespace-nowrap">
+            {isPaused ? 'PAUSED' : `AUTO · ${settings.intervalSeconds}s`}
+          </span>
+          <span className="text-dark-outline-variant" aria-hidden="true">
+            ·
+          </span>
+          <span className="font-mono text-mono-md text-dark-secondary tabular-nums whitespace-nowrap">
+            {pad2(safeIndex + 1)} / {pad2(slides.length)}
+          </span>
+        </div>
+      </header>
+
+      {/* Bottom Safe-Zone: Compact Caption Plaque (Left) + Auto-Hiding TV Control Dock (Right) */}
+      <section className="relative z-20 w-full px-6 md:px-tv-safe pb-gutter-lg flex flex-col lg:flex-row lg:items-end justify-between gap-gutter-lg shrink-0">
+        {/* Compact Museum Plaque for Photo Title */}
+        <div
+          className={`flex items-center gap-3.5 px-4 py-3 rounded-sm bg-[#FEAE01] border border-[#032A7A]/25 max-w-xl transition-opacity duration-osd-reveal ease-osd-reveal ${
+            isPure ? 'opacity-0 pointer-events-none' : 'opacity-100'
+          }`}
+        >
+          <img
+            src="/assets/aistudio/Profile_b827cfb2.jpg"
+            alt="500 Riel Khmer Mart logo"
+            className="w-14 h-14 object-contain rounded-xs shrink-0"
+          />
+          <h1 className="font-khmer font-bold text-headline-md text-[#032A7A] text-balance">
+            {activeSlide.title}
+          </h1>
+        </div>
+
+        {/* Auto-Hiding Floating TV Control Dock */}
+        <nav
+          aria-label="Slideshow playback controls"
+          className={`shrink-0 flex flex-wrap items-center gap-gutter-sm p-2 rounded-full bg-dark-surface-container/95 border border-dark-outline-variant transition-opacity duration-osd-reveal ease-osd-reveal ${
+            showDockNav
+              ? 'opacity-100'
+              : 'opacity-0 hover:opacity-100 focus-within:opacity-100'
+          }`}
+        >
+          {/* Previous Slide */}
+          <button
+            type="button"
+            aria-label="Previous slide"
+            onClick={() => {
+              goPrev();
+              revealOsdTemporarily();
+            }}
+            className="shrink-0 inline-flex items-center justify-center w-11 h-11 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant transition-colors duration-focus-snap ease-focus-snap hover:bg-dark-primary-container hover:text-dark-on-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+              skip_previous
+            </span>
+          </button>
+
+          {/* Play / Pause */}
+          <button
+            type="button"
+            aria-label={isPaused ? 'Resume slideshow' : 'Pause slideshow'}
+            onClick={togglePause}
+            className="shrink-0 inline-flex items-center justify-center w-11 h-11 rounded-full bg-dark-primary-container text-dark-on-primary-container transition-colors duration-focus-snap ease-focus-snap hover:bg-dark-primary hover:text-dark-on-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+              {isPaused ? 'play_arrow' : 'pause'}
+            </span>
+          </button>
+
+          {/* Next Slide */}
+          <button
+            type="button"
+            aria-label="Next slide"
+            onClick={() => {
+              goNext();
+              revealOsdTemporarily();
+            }}
+            className="shrink-0 inline-flex items-center justify-center w-11 h-11 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant transition-colors duration-focus-snap ease-focus-snap hover:bg-dark-primary-container hover:text-dark-on-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+              skip_next
+            </span>
+          </button>
+
+          <span className="w-px h-6 bg-dark-outline-variant mx-1 shrink-0" aria-hidden="true" />
+
+          {/* Interval Chip */}
+          <button
+            type="button"
+            onClick={cycleInterval}
+            className="shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-sm transition-colors duration-focus-snap ease-focus-snap hover:border-dark-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-title-md text-dark-secondary" aria-hidden="true">
+              timer
+            </span>
+            <span className="tabular-nums">{settings.intervalSeconds}s</span>
+          </button>
+
+          {/* Fit / Fill Mode Toggle */}
+          <button
+            type="button"
+            aria-pressed={settings.fitPhoto}
+            onClick={toggleFit}
+            className={`shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-dark-surface-container-high text-dark-on-surface font-label text-label-sm transition-colors duration-focus-snap ease-focus-snap hover:border-dark-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer ${
+              settings.fitPhoto ? 'border border-dark-secondary' : 'border border-dark-outline-variant'
+            }`}
+          >
+            <span className="material-symbols-outlined text-title-md text-dark-secondary" aria-hidden="true">
+              {settings.fitPhoto ? 'fit_screen' : 'crop_free'}
+            </span>
+            <span>{settings.fitPhoto ? 'Fit Photo' : 'Fill Frame'}</span>
+          </button>
+
+          {/* Toggle Pure Photo Mode */}
+          <button
+            type="button"
+            aria-pressed={isPure}
+            onClick={togglePure}
+            className={`shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-dark-surface-container-high text-dark-on-surface font-label text-label-sm transition-colors duration-focus-snap ease-focus-snap hover:border-dark-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer ${
+              isPure ? 'border border-dark-secondary' : 'border border-dark-outline-variant'
+            }`}
+          >
+            <span className="material-symbols-outlined text-title-md text-dark-secondary" aria-hidden="true">
+              {isPure ? 'visibility' : 'visibility_off'}
+            </span>
+            <span>{isPure ? 'Show Title' : 'Pure Photo'}</span>
+          </button>
+
+          {/* Transition Settings */}
+          <button
+            type="button"
+            aria-label="Transition settings"
+            onClick={onOpenSettings}
+            className="shrink-0 inline-flex items-center justify-center w-11 h-11 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant transition-colors duration-focus-snap ease-focus-snap hover:bg-dark-primary-container hover:text-dark-on-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+              tune
+            </span>
+          </button>
+
+          {/* Browse Albums */}
+          <button
+            type="button"
+            onClick={onBrowseAlbums}
+            className="shrink-0 inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-lg transition-colors duration-focus-snap ease-focus-snap hover:bg-dark-surface-container-highest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+              grid_view
+            </span>
+            <span>Browse Albums</span>
+          </button>
+        </nav>
+      </section>
+
+      {/* Ultra-Thin Bottom Progress Bar */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 h-1 bg-dark-surface-container-highest/40">
+        <div
+          className="h-full bg-dark-primary-container transition-all duration-osd-reveal"
+          style={{ width: `${progressPercent}%` }}
+        />
+      </div>
+    </main>
+  );
+};

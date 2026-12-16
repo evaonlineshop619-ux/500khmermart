@@ -1,0 +1,428 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Slideshow Playback (16:9 TV) — Atelier Frame</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="285be15775fc8c70===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'accent': '#D9B382',
+        'light-primary': '#A83143',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#C94A5A',
+        'light-on-primary-container': '#FFFFFF',
+        'light-secondary': '#775930',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#FFD6A3',
+        'light-on-secondary-container': '#795B32',
+        'light-tertiary': '#006B41',
+        'light-on-tertiary': '#FFFFFF',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-background': '#FFF8F6',
+        'light-on-background': '#1F1B19',
+        'light-surface': '#FFF8F6',
+        'light-surface-dim': '#E2D8D4',
+        'light-surface-bright': '#FFF8F6',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#FCF2EE',
+        'light-surface-container': '#F6ECE8',
+        'light-surface-container-high': '#F0E6E2',
+        'light-surface-container-highest': '#EAE0DD',
+        'light-on-surface': '#1F1B19',
+        'light-surface-variant': '#FBDBDC',
+        'light-on-surface-variant': '#574142',
+        'light-outline': '#8B7172',
+        'light-outline-variant': '#DEBFC0',
+        'dark-primary': '#FFB2B7',
+        'dark-on-primary': '#67001B',
+        'dark-primary-container': '#C94A5A',
+        'dark-on-primary-container': '#FFFFFF',
+        'dark-secondary': '#E7C08E',
+        'dark-on-secondary': '#432C06',
+        'dark-secondary-container': '#5F441D',
+        'dark-on-secondary-container': '#D8B281',
+        'dark-tertiary': '#70DB9F',
+        'dark-on-tertiary': '#003920',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-background': '#171311',
+        'dark-on-background': '#EAE0DD',
+        'dark-surface': '#171311',
+        'dark-surface-dim': '#171311',
+        'dark-surface-bright': '#3D3836',
+        'dark-surface-container-lowest': '#110D0B',
+        'dark-surface-container-low': '#1F1B19',
+        'dark-surface-container': '#231F1C',
+        'dark-surface-container-high': '#2E2927',
+        'dark-surface-container-highest': '#393431',
+        'dark-on-surface': '#EAE0DD',
+        'dark-surface-variant': '#574142',
+        'dark-on-surface-variant': '#DEBFC0',
+        'dark-outline': '#A68A8B',
+        'dark-outline-variant': '#574142',
+      },
+      borderRadius: {
+        'xs': '2px',
+        'sm': '4px',
+        'DEFAULT': '4px',
+        'md': '8px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'tv-safe': '48px',
+      },
+      fontFamily: {
+        'display': ['"Syne"', 'sans-serif'],
+        'headline': ['"Syne"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['48px', { lineHeight: '54px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'headline-lg-mobile': ['26px', { lineHeight: '32px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['20px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['15px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '500' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'focus-snap': '120ms',
+        'osd-reveal': '220ms',
+        'slide-crossfade': '600ms',
+      },
+      transitionDelay: {
+        'focus-snap': '0ms',
+        'osd-reveal': '0ms',
+        'slide-crossfade': '0ms',
+      },
+      transitionTimingFunction: {
+        'focus-snap': 'ease-out',
+        'osd-reveal': 'cubic-bezier(0.2, 0, 0, 1)',
+        'slide-crossfade': 'ease-in-out',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700&amp;family=Instrument+Sans:wght@400;500;600&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-dark-surface-container-lowest text-dark-on-surface font-body antialiased selection:bg-dark-primary-container selection:text-dark-on-primary-container">
+
+  <main id="tv-stage" data-paused="false" data-pure="false" class="group relative w-full min-h-screen bg-dark-surface-container-lowest overflow-hidden flex flex-col justify-between">
+
+    <!-- Full-Screen Centered 16:9 Photo Stage -->
+    <div id="slide-container" class="absolute inset-0 z-10 w-full h-full flex items-center justify-center">
+      <img id="slide-image" src="https://lh3.googleusercontent.com/aida/ALJJyrD9eywCfQozBzH-xMbg__lARTGxtmS9CjuRNxkoSPRlsItyC_h9SiNkSkxbAxwqskZ8r6Nbr29j6H0NgBg3FsLBSHXOWbKUprf3ID3Qmip8cRWEKfxkU6fFIvXjzUDWenrYVuwsLbHM7YXItR1AZmII5ojFZnonXB-Bfg53pspDNweKsyHQtux-VkwTqod5sjRUt8bzGxWHGrK19OhJsdyirldnZyKny5qZArT2RlB82PyP3bt1ukPA6Q" alt="Sadoer Wine Red Hair Care Campaign" class="w-full h-full object-contain object-center transition-opacity duration-slide-crossfade ease-slide-crossfade opacity-100" data-stitch-original-src="37fa7a2b0c1c2740===../../uploads/sadoer-wine-red-hair-color-ad-85e695.png">
+    </div>
+
+    <!-- Top Safe-Zone: Auto-Hiding Playback Status Pill (Top-Right) -->
+    <header class="relative z-20 w-full px-tv-safe pt-gutter-lg flex items-center justify-end shrink-0">
+      <div class="inline-flex items-center gap-gutter-sm px-4 py-2 rounded-full bg-dark-surface-container/90 border border-dark-outline-variant opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 group-data-[paused=true]:opacity-100 transition-opacity duration-osd-reveal ease-osd-reveal">
+        <span id="status-dot" class="w-2 h-2 rounded-full bg-dark-tertiary"></span>
+        <span id="status-label" class="font-mono text-mono-md text-dark-on-surface tabular-nums" data-design-text-token="mono-md">AUTO · 12s</span>
+        <span class="text-dark-outline-variant" aria-hidden="true">·</span>
+        <span id="slide-counter" class="font-mono text-mono-md text-dark-secondary tabular-nums" data-design-text-token="mono-md">01 / 06</span>
+      </div>
+    </header>
+
+    <!-- Bottom Safe-Zone: Compact Caption Plaque (Left) + Auto-Hiding TV Control Dock (Right) -->
+    <section class="relative z-20 w-full px-tv-safe pb-gutter-lg flex items-end justify-between gap-gutter-lg shrink-0">
+
+      <!-- Compact Museum Plaque for Photo Title & Location -->
+      <div id="photo-caption" class="flex flex-col gap-gutter-xs px-5 py-3.5 rounded-sm bg-dark-surface-container/90 border border-dark-outline-variant max-w-lg transition-opacity duration-osd-reveal ease-osd-reveal opacity-100">
+        <div class="flex items-center gap-gutter-sm">
+          <span id="slide-collection" class="font-mono text-mono-md text-dark-secondary uppercase tracking-wider" data-design-text-token="mono-md">
+            Studio Campaigns
+          </span>
+          <span class="text-dark-outline-variant" aria-hidden="true">·</span>
+          <span id="slide-location" class="font-body text-body-md text-dark-on-surface-variant" data-design-text-token="body-md">
+            Seoul Flagship Studio
+          </span>
+        </div>
+        <h1 id="slide-title" class="font-headline text-headline-md text-dark-on-surface text-balance" data-design-text-token="headline-md">
+          Sadoer Wine Red Hair Care Campaign
+        </h1>
+      </div>
+
+      <!-- Auto-Hiding Floating TV Control Dock (Reveals on Hover, Focus, or Pause) -->
+      <nav aria-label="Slideshow playback controls" class="shrink-0 flex items-center gap-gutter-sm p-2 rounded-full bg-dark-surface-container/95 border border-dark-outline-variant opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 group-data-[paused=true]:opacity-100 transition-opacity duration-osd-reveal ease-osd-reveal">
+        <!-- Previous Slide -->
+        <button id="btn-prev" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Previous slide" class="shrink-0 inline-flex items-center justify-center w-11 h-11 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant transition-colors duration-focus-snap ease-focus-snap hover:bg-dark-primary-container hover:text-dark-on-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary">
+          <span class="material-symbols-outlined text-title-lg" aria-hidden="true">skip_previous</span>
+        </button>
+
+        <!-- Play / Pause -->
+        <button id="btn-play-pause" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Pause slideshow" class="shrink-0 inline-flex items-center justify-center w-11 h-11 rounded-full bg-dark-primary-container text-dark-on-primary-container transition-colors duration-focus-snap ease-focus-snap hover:bg-dark-primary hover:text-dark-on-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary">
+          <span id="play-pause-icon" class="material-symbols-outlined text-title-lg" aria-hidden="true">pause</span>
+        </button>
+
+        <!-- Next Slide -->
+        <button id="btn-next" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Next slide" class="shrink-0 inline-flex items-center justify-center w-11 h-11 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant transition-colors duration-focus-snap ease-focus-snap hover:bg-dark-primary-container hover:text-dark-on-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary">
+          <span class="material-symbols-outlined text-title-lg" aria-hidden="true">skip_next</span>
+        </button>
+
+        <span class="w-px h-6 bg-dark-outline-variant mx-1 shrink-0" aria-hidden="true"></span>
+
+        <!-- Interval Chip -->
+        <button id="btn-interval" data-component-id="chip-with-icon" data-component-type="chip" data-component-variant="with-icon" type="button" class="shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-sm transition-colors duration-focus-snap ease-focus-snap hover:border-dark-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary">
+          <span class="material-symbols-outlined text-title-md text-dark-secondary" aria-hidden="true">timer</span>
+          <span id="interval-label" class="tabular-nums" data-design-text-token="label-sm">12s</span>
+        </button>
+
+        <!-- Fit / Fill Mode Toggle -->
+        <button id="btn-fit" data-component-id="chip-with-icon" data-component-type="chip" data-component-variant="with-icon" type="button" aria-pressed="true" class="shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-secondary font-label text-label-sm transition-colors duration-focus-snap ease-focus-snap hover:border-dark-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary">
+          <span id="fit-icon" class="material-symbols-outlined text-title-md text-dark-secondary" aria-hidden="true">fit_screen</span>
+          <span id="fit-label" data-design-text-token="label-sm">Fit Photo</span>
+        </button>
+
+        <!-- Toggle Pure Photo Mode -->
+        <button id="btn-pure" data-component-id="chip-with-icon" data-component-type="chip" data-component-variant="with-icon" type="button" aria-pressed="false" class="shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-sm transition-colors duration-focus-snap ease-focus-snap hover:border-dark-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary">
+          <span id="pure-icon" class="material-symbols-outlined text-title-md text-dark-secondary" aria-hidden="true">visibility_off</span>
+          <span id="pure-label" data-design-text-token="label-sm">Pure Photo</span>
+        </button>
+
+        <!-- Transition Settings -->
+        <a href="../transition-settings/TransitionSettings.html" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" aria-label="Transition settings" class="shrink-0 inline-flex items-center justify-center w-11 h-11 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant transition-colors duration-focus-snap ease-focus-snap hover:bg-dark-primary-container hover:text-dark-on-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary">
+          <span class="material-symbols-outlined text-title-lg" aria-hidden="true">tune</span>
+        </a>
+
+        <!-- Browse Albums -->
+        <a href="../album-browser/AlbumBrowser.html" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" class="shrink-0 inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-lg transition-colors duration-focus-snap ease-focus-snap hover:bg-dark-surface-container-highest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">grid_view</span>
+          <span data-design-text-token="label-lg">Browse Albums</span>
+        </a>
+      </nav>
+
+    </section>
+
+    <!-- Ultra-Thin Bottom Progress Bar -->
+    <div class="pointer-events-none absolute inset-x-0 bottom-0 z-30 h-1 bg-dark-surface-container-highest/40">
+      <div id="slide-progress" class="h-full w-1/6 bg-dark-primary-container transition-all duration-osd-reveal"></div>
+    </div>
+
+  </main>
+
+  <script data-stitch-original-script="37fa7a2b0c1c2740===../../uploads/sadoer-wine-red-hair-color-ad-85e695.png|||35f4e2f09c935db3===../../uploads/natural-mint-mosquito-relief-ad-e5a6c3.png|||281b43e1cf8450ec===../../images/gallery_architectural_concrete.jpg|||6389863ccccdf0a8===../../images/botanical_studio_still.jpg|||e2d69ff013aa7c80===../../images/ceramic_atelier_vessels.jpg|||e65d9f1182299f39===../../images/kyoto_autumn_pavilion.jpg">
+    (function () {
+      var slides = [
+        {
+          src: "https://lh3.googleusercontent.com/aida/ALJJyrD9eywCfQozBzH-xMbg__lARTGxtmS9CjuRNxkoSPRlsItyC_h9SiNkSkxbAxwqskZ8r6Nbr29j6H0NgBg3FsLBSHXOWbKUprf3ID3Qmip8cRWEKfxkU6fFIvXjzUDWenrYVuwsLbHM7YXItR1AZmII5ojFZnonXB-Bfg53pspDNweKsyHQtux-VkwTqod5sjRUt8bzGxWHGrK19OhJsdyirldnZyKny5qZArT2RlB82PyP3bt1ukPA6Q",
+          collection: "Studio Campaigns",
+          title: "Sadoer Wine Red Hair Care Campaign",
+          location: "Seoul Flagship Studio"
+        },
+        {
+          src: "https://lh3.googleusercontent.com/aida/ALJJyrBs6TCxGwC61OzdLs03QwgiBfJ574tmCvnvyKfKIihPp6usEijeVz3T5C51tC9RStlcUeUCKyLtiAPjiru4tkqoxWMCXdvxs4bvJc62HzL9pSOrAj2ZUUz1XaSax7HRQggiuYIkQvBgIsne9K6z1V6Nss53BK5MiQbiMa4UJGt4HJSW-NoRiji1xOS-y2DxIh81-Rvc-M9owhFmgxVYrtrw4ekxxT6ART0ZZe_K0BO9ZYTLZ1j7JSgK",
+          collection: "Studio Campaigns",
+          title: "Sadoer Purple Grass Mint Relief",
+          location: "Botanical Lobby Display"
+        },
+        {
+          src: "https://lh3.googleusercontent.com/aida/ALJJyrAovm_-f-NxWwVJngjz1axMxJX8RDER8L63L-BvmPRbxjYIrbXRahWsNtsGbQ5IwGVKEhcIHeZZ_ZzGOYlPkiMhfmNSJbn9uNQU_DA5w8OtOo9Mmw1bPCjresUY_SwNdMbukXo6v5tOViTjoI8bY4PDfSGEDtQjIZZtRwnFPG1-3BjQxnShR3q1VywXsWh0SkSXozM-zw7QorBmBU4xs2y7v8Ge9mYsHdKMSdoa2qHK98ttd6y_Wg2ozo6KyTAfa0KeIpv4F5s",
+          collection: "Art & Architecture",
+          title: "Travertine Light & Bronze Study",
+          location: "Kunsthalle Gallery, Zurich"
+        },
+        {
+          src: "https://lh3.googleusercontent.com/aida/ALJJyrAVTOHrCh5kNboZkYMIzgRkqknHwLVQL-7i9jPqGHz1fTu6PWBZSWM88hnaNnDAw2oP4o9cEdlk_5MAlSKz2y20MBCsweWS3AItZuucIOcwq7GXPoZTYHctAnGM3ofzCY54nHjgs4s76iYS0IoVDAZelC3UVimVhkZQBpvlECUAEMHD6NSbFHODA9cg8NkG8G8rrwhJMcgGmbN5Weal09_foA_2NiJXH_jdE21B8NS5yRt1KU_ltqNJSIgpwE6mlA",
+          collection: "Botanical Studies",
+          title: "Eucalyptus & Slate Apothecary",
+          location: "Atelier North Wing, Copenhagen"
+        },
+        {
+          src: "https://lh3.googleusercontent.com/aida/ALJJyrBytvKZGzWeBTP6YO3qnsSO8igKt-euo1cFZli7IZEfPHhWwEdSsQeL_kDh-dVVuMEIVrQBpnviw0XfpDu5pFAyVA7y35eaQPPuOYRhWgzeBVYil8Z_jMeQuBHbEgPi3UvyslFNXjomSViQZC8qXv9iLxIs5WqHGXe3dTyFAL5N0dhWdGSkrDIvSl7PVUlt2O0GAkFHKfrECJm9JIN7JfB3ikYwyS7fQKePYPeAdNxfTapDhQ1pb1EmohkHicpONFU",
+          collection: "Art & Architecture",
+          title: "Terracotta & Obsidian Vessels",
+          location: "Design Pavilion, Milan"
+        },
+        {
+          src: "https://lh3.googleusercontent.com/aida/ALJJyrBqqNbGpbVgZIe5G-Y-p9e7TloxDdq4F9gvyep3ZQ9hAuQnZ45laLiaSMRmYg5P1S7eEsoE8tLaRARBfLoXkpQxcRUu9VIwhoQoB-b4VEopffP-_AmFRmoLUJAFq5Zt1d30yIeJ0md4XbPy_QwxHwpP21GKlz3-HjptcPbk40b7pzZIGulPNi6Li2XDpScQjgdOiSLRu_u3x20SWdKAy_MdYmFoPrs0xmsD1na96VMG0zwnYAxYARmUvKIoFNZ7",
+          collection: "Art & Architecture",
+          title: "Maple Pavilion at Twilight",
+          location: "Higashiyama Ward, Kyoto"
+        }
+      ];
+
+      var intervals = [8, 12, 20];
+      var intervalIdx = 1;
+      var currentIdx = 0;
+      var isPaused = false;
+      var isPure = false;
+      var isFit = true;
+      var timerId = null;
+
+      var stageEl = document.getElementById("tv-stage");
+      var imgEl = document.getElementById("slide-image");
+      var collectionEl = document.getElementById("slide-collection");
+      var titleEl = document.getElementById("slide-title");
+      var locationEl = document.getElementById("slide-location");
+      var captionEl = document.getElementById("photo-caption");
+      var scrimEl = document.getElementById("caption-scrim");
+      var statusLabelEl = document.getElementById("status-label");
+      var statusDotEl = document.getElementById("status-dot");
+      var playPauseIconEl = document.getElementById("play-pause-icon");
+      var intervalLabelEl = document.getElementById("interval-label");
+      var pureBtnEl = document.getElementById("btn-pure");
+      var pureIconEl = document.getElementById("pure-icon");
+      var pureLabelEl = document.getElementById("pure-label");
+      var fitBtnEl = document.getElementById("btn-fit");
+      var fitIconEl = document.getElementById("fit-icon");
+      var fitLabelEl = document.getElementById("fit-label");
+      var slideCounterEl = document.getElementById("slide-counter");
+      var progressEl = document.getElementById("slide-progress");
+
+      function pad2(n) {
+        return n < 10 ? "0" + n : String(n);
+      }
+
+      function renderSlide(idx) {
+        currentIdx = (idx + slides.length) % slides.length;
+        var item = slides[currentIdx];
+        imgEl.classList.remove("opacity-100");
+        imgEl.classList.add("opacity-0");
+        setTimeout(function () {
+          imgEl.src = item.src;
+          imgEl.alt = item.title;
+          collectionEl.textContent = item.collection;
+          titleEl.textContent = item.title;
+          locationEl.textContent = item.location;
+          slideCounterEl.textContent = pad2(currentIdx + 1) + " / " + pad2(slides.length);
+          progressEl.style.width = (((currentIdx + 1) / slides.length) * 100) + "%";
+          imgEl.classList.remove("opacity-0");
+          imgEl.classList.add("opacity-100");
+        }, 180);
+      }
+
+      function resetTimer() {
+        if (timerId) {
+          clearInterval(timerId);
+          timerId = null;
+        }
+        if (!isPaused) {
+          timerId = setInterval(function () {
+            renderSlide(currentIdx + 1);
+          }, intervals[intervalIdx] * 1000);
+        }
+      }
+
+      function togglePause() {
+        isPaused = !isPaused;
+        stageEl.setAttribute("data-paused", isPaused ? "true" : "false");
+        playPauseIconEl.textContent = isPaused ? "play_arrow" : "pause";
+        statusLabelEl.textContent = isPaused ? "PAUSED" : "AUTO · " + intervals[intervalIdx] + "s";
+        statusDotEl.className = isPaused ? "w-2 h-2 rounded-full bg-dark-secondary" : "w-2 h-2 rounded-full bg-dark-tertiary";
+        resetTimer();
+      }
+
+      function toggleFit() {
+        isFit = !isFit;
+        fitBtnEl.setAttribute("aria-pressed", isFit ? "true" : "false");
+        if (isFit) {
+          imgEl.classList.remove("object-cover");
+          imgEl.classList.add("object-contain");
+          fitIconEl.textContent = "fit_screen";
+          fitLabelEl.textContent = "Fit Photo";
+          fitBtnEl.className = "shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-secondary font-label text-label-sm transition-colors duration-focus-snap ease-focus-snap hover:border-dark-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary";
+        } else {
+          imgEl.classList.remove("object-contain");
+          imgEl.classList.add("object-cover");
+          fitIconEl.textContent = "crop_free";
+          fitLabelEl.textContent = "Fill Frame";
+          fitBtnEl.className = "shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-sm transition-colors duration-focus-snap ease-focus-snap hover:border-dark-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary";
+        }
+      }
+
+      function togglePure() {
+        isPure = !isPure;
+        stageEl.setAttribute("data-pure", isPure ? "true" : "false");
+        pureBtnEl.setAttribute("aria-pressed", isPure ? "true" : "false");
+        if (isPure) {
+          captionEl.classList.remove("opacity-100");
+          captionEl.classList.add("opacity-0");
+          pureIconEl.textContent = "visibility";
+          pureLabelEl.textContent = "Show Title";
+        } else {
+          captionEl.classList.remove("opacity-0");
+          captionEl.classList.add("opacity-100");
+          pureIconEl.textContent = "visibility_off";
+          pureLabelEl.textContent = "Pure Photo";
+        }
+      }
+
+      document.getElementById("btn-prev").addEventListener("click", function () {
+        renderSlide(currentIdx - 1);
+        resetTimer();
+      });
+
+      document.getElementById("btn-next").addEventListener("click", function () {
+        renderSlide(currentIdx + 1);
+        resetTimer();
+      });
+
+      document.getElementById("btn-play-pause").addEventListener("click", togglePause);
+
+      document.getElementById("btn-interval").addEventListener("click", function () {
+        intervalIdx = (intervalIdx + 1) % intervals.length;
+        intervalLabelEl.textContent = intervals[intervalIdx] + "s";
+        if (!isPaused) {
+          statusLabelEl.textContent = "AUTO · " + intervals[intervalIdx] + "s";
+        }
+        resetTimer();
+      });
+
+      fitBtnEl.addEventListener("click", toggleFit);
+      pureBtnEl.addEventListener("click", togglePure);
+
+      document.addEventListener("keydown", function (e) {
+        if (e.key === "ArrowRight") {
+          renderSlide(currentIdx + 1);
+          resetTimer();
+        } else if (e.key === "ArrowLeft") {
+          renderSlide(currentIdx - 1);
+          resetTimer();
+        } else if (e.key === " ") {
+          e.preventDefault();
+          togglePause();
+        } else if (e.key === "f" || e.key === "F") {
+          toggleFit();
+        } else if (e.key === "h" || e.key === "H") {
+          togglePure();
+        }
+      });
+
+      resetTimer();
+    })();
+  </script>
+
+
+
+</body></html>

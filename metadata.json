@@ -1,0 +1,6 @@
+{
+  "name": "Atelier Frame",
+  "description": "16:9 TV photo browser and continuous lobby slideshow studio for curated campaigns and architectural photography.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
