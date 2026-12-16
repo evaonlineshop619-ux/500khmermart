@@ -35,6 +35,7 @@ interface AlbumBrowserProps {
   onUpdateSettings: (patch: Partial<SlideshowSettings>) => void;
   onOpenSettings: () => void;
   onStartSlideshow: (startSlideId?: string) => void;
+  onUpdateSlideTitle: (slideId: string, newTitle: string) => void | Promise<void>;
   onAddSlides: (inputs: Omit<CreateSupabaseSlideInput, 'ownerId'>[]) => Promise<void>;
   onRemoveSlide: (slideId: string) => void | Promise<void>;
 }
@@ -129,6 +130,7 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
   onUpdateSettings,
   onOpenSettings,
   onStartSlideshow,
+  onUpdateSlideTitle,
   onAddSlides,
   onRemoveSlide,
 }) => {
@@ -147,6 +149,31 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
   const [previewDirection, setPreviewDirection] = useState<'next' | 'prev'>('next');
   const [isPreviewTransitioning, setIsPreviewTransitioning] = useState(false);
   const previewTransitionTimerRef = useRef<number | null>(null);
+
+  // Edit Title Modal State
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [editingSlide, setEditingSlide] = useState<SlideItem | null>(null);
+  const [editTitleInput, setEditTitleInput] = useState('');
+  const [isSavingTitle, setIsSavingTitle] = useState(false);
+
+  const openEditModal = (slide: SlideItem) => {
+    setEditingSlide(slide);
+    setEditTitleInput(slide.title);
+    setIsEditModalOpen(true);
+  };
+
+  const handleConfirmEditTitle = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingSlide) return;
+    setIsSavingTitle(true);
+    try {
+      await onUpdateSlideTitle(editingSlide.id, editTitleInput);
+      setIsEditModalOpen(false);
+      setEditingSlide(null);
+    } finally {
+      setIsSavingTitle(false);
+    }
+  };
 
   // Add Photo Modal State
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -872,6 +899,20 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                     </button>
                     <button
                       type="button"
+                      aria-label={`Edit title for ${slide.cardTitle}`}
+                      title={`Edit title for ${slide.cardTitle}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openEditModal(slide);
+                      }}
+                      className="w-9 h-9 rounded-full bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-primary hover:border-dark-primary flex items-center justify-center transition-colors duration-focus-snap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary"
+                    >
+                      <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                        edit
+                      </span>
+                    </button>
+                    <button
+                      type="button"
                       aria-label={`Delete ${slide.cardTitle}`}
                       title={`Delete ${slide.cardTitle}`}
                       onClick={(e) => {
@@ -1183,6 +1224,72 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                     : authMode === 'signin'
                     ? 'Sign In'
                     : 'Create Account'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Title Modal */}
+      {isEditModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-title-modal-title"
+          onClick={() => setIsEditModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-sm bg-dark-surface-container border border-dark-outline-variant p-6 flex flex-col gap-gutter-md"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-4">
+              <h2 id="edit-title-modal-title" className="font-headline text-headline-md text-dark-on-surface">
+                កែឈ្មោះរូបភាព (Edit Photo Title)
+              </h2>
+              <button
+                type="button"
+                aria-label="Close edit title modal"
+                onClick={() => setIsEditModalOpen(false)}
+                className="w-9 h-9 rounded-full bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface flex items-center justify-center hover:border-dark-primary transition-colors cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                  close
+                </span>
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmEditTitle} className="flex flex-col gap-gutter-md">
+              <label className="flex flex-col gap-1.5">
+                <span className="font-label text-label-sm text-dark-on-surface-variant">
+                  ចំណងជើងថ្មី (New Title)
+                </span>
+                <input
+                  type="text"
+                  required
+                  maxLength={SLIDE_CONSTRAINTS.TITLE_MAX}
+                  value={editTitleInput}
+                  onChange={(e) => setEditTitleInput(e.target.value)}
+                  placeholder="e.g. Gallery Study"
+                  className="w-full px-4 py-2.5 rounded-sm bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface font-body text-body-md focus:outline-none focus:border-dark-primary"
+                />
+              </label>
+
+              <div className="flex items-center justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsEditModalOpen(false)}
+                  className="px-5 py-2.5 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-lg hover:border-dark-primary transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingTitle}
+                  className="px-6 py-2.5 rounded-full bg-dark-primary-container text-dark-on-primary-container font-label text-label-lg hover:bg-dark-primary hover:text-dark-on-primary transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  {isSavingTitle ? 'Saving...' : 'Save Title'}
                 </button>
               </div>
             </form>

@@ -15,12 +15,13 @@ import {
   SLIDES,
   SlideshowSettings,
 } from './data/slides';
-import { deleteCustomSlide, loadCustomSlides } from './data/customSlidesDb';
+import { deleteCustomSlide, loadCustomSlides, saveCustomSlide } from './data/customSlidesDb';
 import {
   createSupabaseSlide,
   CreateSupabaseSlideInput,
   deleteSupabaseSlide,
   fetchSupabasePublicSlides,
+  updateSupabaseSlideTitle,
 } from './data/supabaseSlides';
 import { AlbumBrowser } from './components/AlbumBrowser';
 import { SlideshowPlayback } from './components/SlideshowPlayback';
@@ -310,6 +311,30 @@ export default function App() {
     [allSlides]
   );
 
+  const handleUpdateSlideTitle = useCallback(
+    async (slideId: string, newTitle: string) => {
+      setActionNotice('');
+      const target = allSlides.find((s) => s.id === slideId);
+      if (!target) return;
+      const trimmed = newTitle.trim() || 'Untitled Frame';
+      if (target.source === 'cloud') {
+        try {
+          await updateSupabaseSlideTitle(slideId, trimmed);
+          setCloudSlides((prev) =>
+            prev.map((s) => (s.id === slideId ? { ...s, title: trimmed, cardTitle: trimmed } : s))
+          );
+        } catch (err) {
+          setActionNotice(err instanceof Error ? err.message : 'Failed to update title.');
+        }
+      } else {
+        const updated = { ...target, title: trimmed, cardTitle: trimmed };
+        setLocalSlides((prev) => prev.map((s) => (s.id === slideId ? updated : s)));
+        await saveCustomSlide(updated);
+      }
+    },
+    [allSlides]
+  );
+
   const handleStartSlideshow = useCallback(
     (startSlideId?: string) => {
       if (!startSlideId && settings.shuffleOrder && activePlaylist.length > 1) {
@@ -386,6 +411,7 @@ export default function App() {
       onSelectSlide={setSelectedSlideId}
       onUpdateSettings={handleUpdateSettings}
       onOpenSettings={() => setScreen('settings')}
+      onUpdateSlideTitle={handleUpdateSlideTitle}
       onStartSlideshow={handleStartSlideshow}
       onAddSlides={handleAddSlides}
       onRemoveSlide={handleRemoveSlide}

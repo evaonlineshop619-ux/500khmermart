@@ -170,7 +170,6 @@ export async function createSupabaseSlide(input: CreateSupabaseSlideInput): Prom
     .single();
 
   if (insertError) {
-    // Roll back uploaded file if database insert failed
     if (storagePath) {
       await supabase.storage.from(SUPABASE_BUCKET).remove([storagePath]).catch(() => {});
     }
@@ -181,6 +180,21 @@ export async function createSupabaseSlide(input: CreateSupabaseSlideInput): Prom
   }
 
   return rowToSlideItem(data as SupabaseSlideRow);
+}
+
+export async function updateSupabaseSlideTitle(slideId: string, newTitle: string): Promise<void> {
+  if (!supabase) {
+    throw new Error('Supabase is not configured.');
+  }
+  const title = clampNonEmpty(newTitle, 'Custom Studio Frame', SLIDE_CONSTRAINTS.TITLE_MAX);
+  const { error } = await supabase
+    .from('slides')
+    .update({ title, card_title: title })
+    .eq('id', slideId);
+
+  if (error) {
+    throw new Error(error.message);
+  }
 }
 
 export async function deleteSupabaseSlide(slide: SlideItem): Promise<void> {

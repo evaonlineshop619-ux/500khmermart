@@ -6,6 +6,7 @@ import {
   SlideshowSettings,
 } from '../data/slides';
 import { SlideImage } from './SlideImage';
+import { playTingChime } from '../utils/audio';
 
 interface SlideshowPlaybackProps {
   slides: SlideItem[];
@@ -95,6 +96,8 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
       if (slides.length <= 1) return;
       const normalized = ((targetIdx % slides.length) + slides.length) % slides.length;
       if (normalized === safeIndex) return;
+
+      playTingChime();
 
       if (settings.transitionStyle === 'Instant Cut') {
         setPrevSlide(null);
@@ -392,10 +395,10 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
           </h1>
         </div>
 
-        {/* Auto-Hiding Floating TV Control Dock */}
+        {/* Auto-Hiding Compact Floating TV Control Dock */}
         <nav
           aria-label="Slideshow playback controls"
-          className={`shrink-0 flex flex-wrap items-center gap-gutter-sm p-2 rounded-full bg-dark-surface-container/95 border border-dark-outline-variant transition-opacity duration-osd-reveal ease-osd-reveal ${
+          className={`shrink-0 flex flex-wrap items-center gap-1.5 p-1.5 rounded-full bg-dark-surface-container/95 border border-dark-outline-variant transition-opacity duration-osd-reveal ease-osd-reveal ${
             showDockNav
               ? 'opacity-100'
               : 'opacity-0 hover:opacity-100 focus-within:opacity-100'
@@ -409,9 +412,9 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
               goPrev();
               revealOsdTemporarily();
             }}
-            className="shrink-0 inline-flex items-center justify-center w-11 h-11 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant transition-colors duration-focus-snap ease-focus-snap hover:bg-dark-primary-container hover:text-dark-on-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary cursor-pointer"
+            className="shrink-0 inline-flex items-center justify-center w-8 h-8 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant transition-colors duration-focus-snap ease-focus-snap hover:bg-dark-primary-container hover:text-dark-on-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary cursor-pointer"
           >
-            <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
               skip_previous
             </span>
           </button>
@@ -421,9 +424,9 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
             type="button"
             aria-label={isPaused ? 'Resume slideshow' : 'Pause slideshow'}
             onClick={togglePause}
-            className="shrink-0 inline-flex items-center justify-center w-11 h-11 rounded-full bg-dark-primary-container text-dark-on-primary-container transition-colors duration-focus-snap ease-focus-snap hover:bg-dark-primary hover:text-dark-on-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary cursor-pointer"
+            className="shrink-0 inline-flex items-center justify-center w-8 h-8 rounded-full bg-dark-primary-container text-dark-on-primary-container transition-colors duration-focus-snap ease-focus-snap hover:bg-dark-primary hover:text-dark-on-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary cursor-pointer"
           >
-            <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
               {isPaused ? 'play_arrow' : 'pause'}
             </span>
           </button>
@@ -436,22 +439,23 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
               goNext();
               revealOsdTemporarily();
             }}
-            className="shrink-0 inline-flex items-center justify-center w-11 h-11 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant transition-colors duration-focus-snap ease-focus-snap hover:bg-dark-primary-container hover:text-dark-on-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary cursor-pointer"
+            className="shrink-0 inline-flex items-center justify-center w-8 h-8 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant transition-colors duration-focus-snap ease-focus-snap hover:bg-dark-primary-container hover:text-dark-on-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary cursor-pointer"
           >
-            <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
               skip_next
             </span>
           </button>
 
-          <span className="w-px h-6 bg-dark-outline-variant mx-1 shrink-0" aria-hidden="true" />
+          <span className="w-px h-4 bg-dark-outline-variant mx-0.5 shrink-0" aria-hidden="true" />
 
           {/* Interval Chip */}
           <button
             type="button"
+            title="Cycle slide interval"
             onClick={cycleInterval}
-            className="shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-sm transition-colors duration-focus-snap ease-focus-snap hover:border-dark-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer"
+            className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-sm transition-colors duration-focus-snap ease-focus-snap hover:border-dark-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer"
           >
-            <span className="material-symbols-outlined text-title-md text-dark-secondary" aria-hidden="true">
+            <span className="material-symbols-outlined text-body-md text-dark-secondary" aria-hidden="true">
               timer
             </span>
             <span className="tabular-nums">{settings.intervalSeconds}s</span>
@@ -461,55 +465,59 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
           <button
             type="button"
             aria-pressed={settings.fitPhoto}
+            title={settings.fitPhoto ? 'Fit photo' : 'Fill frame'}
             onClick={toggleFit}
-            className={`shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-dark-surface-container-high text-dark-on-surface font-label text-label-sm transition-colors duration-focus-snap ease-focus-snap hover:border-dark-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer ${
+            className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-dark-surface-container-high text-dark-on-surface font-label text-label-sm transition-colors duration-focus-snap ease-focus-snap hover:border-dark-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer ${
               settings.fitPhoto ? 'border border-dark-secondary' : 'border border-dark-outline-variant'
             }`}
           >
-            <span className="material-symbols-outlined text-title-md text-dark-secondary" aria-hidden="true">
+            <span className="material-symbols-outlined text-body-md text-dark-secondary" aria-hidden="true">
               {settings.fitPhoto ? 'fit_screen' : 'crop_free'}
             </span>
-            <span>{settings.fitPhoto ? 'Fit Photo' : 'Fill Frame'}</span>
+            <span>{settings.fitPhoto ? 'Fit' : 'Fill'}</span>
           </button>
 
           {/* Toggle Pure Photo Mode */}
           <button
             type="button"
             aria-pressed={isPure}
+            title={isPure ? 'Show Title' : 'Pure Photo'}
             onClick={togglePure}
-            className={`shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-dark-surface-container-high text-dark-on-surface font-label text-label-sm transition-colors duration-focus-snap ease-focus-snap hover:border-dark-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer ${
+            className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-dark-surface-container-high text-dark-on-surface font-label text-label-sm transition-colors duration-focus-snap ease-focus-snap hover:border-dark-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer ${
               isPure ? 'border border-dark-secondary' : 'border border-dark-outline-variant'
             }`}
           >
-            <span className="material-symbols-outlined text-title-md text-dark-secondary" aria-hidden="true">
+            <span className="material-symbols-outlined text-body-md text-dark-secondary" aria-hidden="true">
               {isPure ? 'visibility' : 'visibility_off'}
             </span>
-            <span>{isPure ? 'Show Title' : 'Pure Photo'}</span>
+            <span>{isPure ? 'Title' : 'Pure'}</span>
           </button>
 
           {/* Shuffle Mode Toggle */}
           <button
             type="button"
             aria-pressed={settings.shuffleOrder}
+            title={settings.shuffleOrder ? 'Shuffle On' : 'Shuffle Off'}
             onClick={toggleShuffle}
-            className={`shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-dark-surface-container-high text-dark-on-surface font-label text-label-sm transition-colors duration-focus-snap ease-focus-snap hover:border-dark-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer ${
+            className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-dark-surface-container-high text-dark-on-surface font-label text-label-sm transition-colors duration-focus-snap ease-focus-snap hover:border-dark-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer ${
               settings.shuffleOrder ? 'border border-dark-secondary' : 'border border-dark-outline-variant'
             }`}
           >
-            <span className="material-symbols-outlined text-title-md text-dark-secondary" aria-hidden="true">
+            <span className="material-symbols-outlined text-body-md text-dark-secondary" aria-hidden="true">
               shuffle
             </span>
-            <span>{settings.shuffleOrder ? 'Shuffle On' : 'Shuffle Off'}</span>
+            <span>{settings.shuffleOrder ? 'Shuffle' : 'Order'}</span>
           </button>
 
           {/* Transition Settings */}
           <button
             type="button"
             aria-label="Transition settings"
+            title="Transition settings"
             onClick={onOpenSettings}
-            className="shrink-0 inline-flex items-center justify-center w-11 h-11 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant transition-colors duration-focus-snap ease-focus-snap hover:bg-dark-primary-container hover:text-dark-on-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary cursor-pointer"
+            className="shrink-0 inline-flex items-center justify-center w-8 h-8 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant transition-colors duration-focus-snap ease-focus-snap hover:bg-dark-primary-container hover:text-dark-on-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary cursor-pointer"
           >
-            <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
               tune
             </span>
           </button>
@@ -518,12 +526,12 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
           <button
             type="button"
             onClick={onBrowseAlbums}
-            className="shrink-0 inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-lg transition-colors duration-focus-snap ease-focus-snap hover:bg-dark-surface-container-highest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer"
+            className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-sm transition-colors duration-focus-snap ease-focus-snap hover:bg-dark-surface-container-highest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer"
           >
-            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+            <span className="material-symbols-outlined text-body-md" aria-hidden="true">
               grid_view
             </span>
-            <span>Browse Albums</span>
+            <span>Albums</span>
           </button>
         </nav>
       </section>
