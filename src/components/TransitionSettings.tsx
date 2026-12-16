@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  PlaqueColorTheme,
   SlideIntervalSeconds,
   SlideItem,
   SlideshowSettings,
@@ -53,6 +54,17 @@ const SPEED_OPTIONS: { value: TransitionSpeedMs; label: string }[] = [
   { value: 1000, label: 'Slow · 1000ms' },
 ];
 
+const PLAQUE_THEME_OPTIONS: {
+  id: PlaqueColorTheme;
+  label: string;
+  swatchClass: string;
+}[] = [
+  { id: 'navy', label: 'Navy & Gold', swatchClass: 'bg-[#032A7A] border-[#FEAE01]' },
+  { id: 'yellow', label: 'Gold & Navy', swatchClass: 'bg-[#FEAE01] border-[#032A7A]' },
+  { id: 'dark', label: 'Gallery Dark', swatchClass: 'bg-dark-surface-container border-dark-outline' },
+  { id: 'light', label: 'Crisp White', swatchClass: 'bg-white border-black/30' },
+];
+
 export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
   slides,
   activeSlidesCount,
@@ -102,11 +114,16 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
   const behaviorToggles: {
     key: keyof Pick<
       SlideshowSettings,
-      'fitPhoto' | 'continuousLoop' | 'autoHideControls' | 'showPlaque'
+      'fitPhoto' | 'continuousLoop' | 'autoHideControls' | 'showPlaque' | 'shuffleOrder'
     >;
     label: string;
     value: boolean;
   }[] = [
+    {
+      key: 'shuffleOrder',
+      label: 'Shuffle photo slides',
+      value: settings.shuffleOrder,
+    },
     {
       key: 'fitPhoto',
       label: 'Fit photo without cropping',
@@ -297,6 +314,36 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
                   </span>
                 </button>
               ))}
+            </div>
+
+            <div className="flex flex-col gap-gutter-sm pt-gutter-md border-t border-dark-outline-variant mt-gutter-sm">
+              <span className="font-title text-title-md text-dark-on-surface">
+                Caption Plaque Color
+              </span>
+              <div className="flex flex-wrap items-center gap-gutter-sm">
+                {PLAQUE_THEME_OPTIONS.map((theme) => {
+                  const active = (settings.plaqueTheme || 'navy') === theme.id;
+                  return (
+                    <button
+                      key={theme.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => onUpdateSettings({ plaqueTheme: theme.id })}
+                      className={`inline-flex items-center gap-2 px-4 py-2 rounded-full bg-dark-surface-container-high text-dark-on-surface font-label text-label-sm transition-colors duration-focus-snap hover:border-dark-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary cursor-pointer ${
+                        active
+                          ? 'border-2 border-dark-primary'
+                          : 'border border-dark-outline-variant'
+                      }`}
+                    >
+                      <span
+                        className={`w-3.5 h-3.5 rounded-full border ${theme.swatchClass}`}
+                        aria-hidden="true"
+                      />
+                      <span>{theme.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </section>
         </div>

@@ -312,12 +312,18 @@ export default function App() {
 
   const handleStartSlideshow = useCallback(
     (startSlideId?: string) => {
+      if (!startSlideId && settings.shuffleOrder && activePlaylist.length > 1) {
+        const randomIdx = Math.floor(Math.random() * activePlaylist.length);
+        setPlaybackIndex(randomIdx);
+        setScreen('playback');
+        return;
+      }
       const targetId = startSlideId || selectedSlideId;
       const idx = activePlaylist.findIndex((s) => s.id === targetId);
       setPlaybackIndex(idx >= 0 ? idx : 0);
       setScreen('playback');
     },
-    [activePlaylist, selectedSlideId]
+    [activePlaylist, selectedSlideId, settings.shuffleOrder]
   );
 
   const handlePlaybackIndexChange = useCallback(
@@ -378,6 +384,8 @@ export default function App() {
       onSyncLocalSlides={handleSyncLocalSlides}
       onFilterChange={handleFilterChange}
       onSelectSlide={setSelectedSlideId}
+      onUpdateSettings={handleUpdateSettings}
+      onOpenSettings={() => setScreen('settings')}
       onStartSlideshow={handleStartSlideshow}
       onAddSlides={handleAddSlides}
       onRemoveSlide={handleRemoveSlide}

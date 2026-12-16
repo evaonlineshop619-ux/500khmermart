@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  createShuffledDeck,
   SlideIntervalSeconds,
   SlideItem,
   SlideshowSettings,
@@ -44,6 +45,18 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [slideDirection, setSlideDirection] = useState<'next' | 'prev'>('next');
   const [prevSlide, setPrevSlide] = useState<SlideItem | null>(null);
+
+  const [shuffleDeck, setShuffleDeck] = useState<number[]>(() =>
+    createShuffledDeck(slides.length, safeIndex)
+  );
+  const [deckPos, setDeckPos] = useState<number>(0);
+
+  useEffect(() => {
+    setShuffleDeck(createShuffledDeck(slides.length, safeIndex));
+    setDeckPos(0);
+    // Re-seed deck when slide count or shuffle mode changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slides.length, settings.shuffleOrder]);
 
   const idleTimerRef = useRef<number | null>(null);
   const transitionTimerRef = useRef<number | null>(null);
@@ -108,17 +121,53 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
 
   const goNext = useCallback(() => {
     if (slides.length === 0) return;
+
+    if (settings.shuffleOrder && slides.length > 1) {
+      const nextPos = deckPos + 1;
+      if (nextPos >= shuffleDeck.length) {
+        if (!settings.continuousLoop) {
+          setIsPaused(true);
+          return;
+        }
+        const freshDeck = createShuffledDeck(slides.length);
+        if (freshDeck.length > 1 && freshDeck[0] === safeIndex) {
+          [freshDeck[0], freshDeck[1]] = [freshDeck[1], freshDeck[0]];
+        }
+        setShuffleDeck(freshDeck);
+        setDeckPos(0);
+        triggerSlideTransition(freshDeck[0], 'next');
+        return;
+      }
+      setDeckPos(nextPos);
+      triggerSlideTransition(shuffleDeck[nextPos], 'next');
+      return;
+    }
+
     if (!settings.continuousLoop && safeIndex >= slides.length - 1) {
       setIsPaused(true);
       return;
     }
     triggerSlideTransition(safeIndex + 1, 'next');
-  }, [slides.length, settings.continuousLoop, safeIndex, triggerSlideTransition]);
+  }, [
+    slides.length,
+    settings.shuffleOrder,
+    settings.continuousLoop,
+    deckPos,
+    shuffleDeck,
+    safeIndex,
+    triggerSlideTransition,
+  ]);
 
   const goPrev = useCallback(() => {
     if (slides.length === 0) return;
+    if (settings.shuffleOrder && shuffleDeck.length > 1) {
+      const prevPos = (deckPos - 1 + shuffleDeck.length) % shuffleDeck.length;
+      setDeckPos(prevPos);
+      triggerSlideTransition(shuffleDeck[prevPos], 'prev');
+      return;
+    }
     triggerSlideTransition(safeIndex - 1, 'prev');
-  }, [slides.length, safeIndex, triggerSlideTransition]);
+  }, [slides.length, settings.shuffleOrder, shuffleDeck, deckPos, safeIndex, triggerSlideTransition]);
 
   useEffect(() => {
     if (isPaused || slides.length <= 1) return;
@@ -142,6 +191,11 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
     setIsPure((prev) => !prev);
     revealOsdTemporarily();
   }, [revealOsdTemporarily]);
+
+  const toggleShuffle = useCallback(() => {
+    onUpdateSettings({ shuffleOrder: !settings.shuffleOrder });
+    revealOsdTemporarily();
+  }, [onUpdateSettings, settings.shuffleOrder, revealOsdTemporarily]);
 
   const cycleInterval = useCallback(() => {
     const idx = INTERVAL_CYCLE.indexOf(settings.intervalSeconds);
@@ -169,6 +223,9 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
       } else if (e.key === 'h' || e.key === 'H') {
         e.preventDefault();
         togglePure();
+      } else if (e.key === 's' || e.key === 'S') {
+        e.preventDefault();
+        toggleShuffle();
       } else if (e.key === 'Escape') {
         e.preventDefault();
         onBrowseAlbums();
@@ -177,16 +234,26 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [goNext, goPrev, togglePause, toggleFit, togglePure, onBrowseAlbums, revealOsdTemporarily]);
+  }, [
+    goNext,
+    goPrev,
+    togglePause,
+    toggleFit,
+    togglePure,
+    toggleShuffle,
+    onBrowseAlbums,
+    revealOsdTemporarily,
+  ]);
 
   if (!activeSlide) {
     return null;
   }
 
   const fitClass = settings.fitPhoto ? 'object-contain' : 'object-cover';
-  const showControls = !settings.autoHideControls || isPaused || osdVisible;
   const showDockNav = !isNativeFullscreen && (!settings.autoHideControls || isPaused);
-  const progressPercent = ((safeIndex + 1) / slides.length) * 100;
+  const progressPercent = settings.shuffleOrder
+    ? ((deckPos + 1) / slides.length) * 100
+    : ((safeIndex + 1) / slides.length) * 100;
 
   return (
     <main
@@ -297,16 +364,30 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
       <section className="relative z-20 w-full px-6 md:px-tv-safe pb-gutter-lg flex flex-col lg:flex-row lg:items-end justify-between gap-gutter-lg shrink-0">
         {/* Compact Museum Plaque for Photo Title */}
         <div
-          className={`flex items-center gap-3.5 px-4 py-3 rounded-sm bg-[#FEAE01] border border-[#032A7A]/25 max-w-xl transition-opacity duration-osd-reveal ease-osd-reveal ${
-            isPure ? 'opacity-0 pointer-events-none' : 'opacity-100'
-          }`}
+          className={`flex items-center gap-3.5 px-4 py-3 rounded-sm border max-w-xl transition-opacity duration-osd-reveal ease-osd-reveal ${
+            settings.plaqueTheme === 'yellow'
+              ? 'bg-[#FEAE01] border-[#032A7A]/25'
+              : settings.plaqueTheme === 'dark'
+              ? 'bg-dark-surface-container/95 border-dark-outline-variant'
+              : settings.plaqueTheme === 'light'
+              ? 'bg-white border-black/15'
+              : 'bg-[#032A7A] border-[#FEAE01]/50'
+          } ${isPure ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}
         >
           <img
             src="/assets/aistudio/Profile_b827cfb2.jpg"
             alt="500 Riel Khmer Mart logo"
             className="w-14 h-14 object-contain rounded-xs shrink-0"
           />
-          <h1 className="font-khmer font-bold text-headline-md text-[#032A7A] text-balance">
+          <h1
+            className={`font-khmer font-bold text-headline-md text-balance ${
+              settings.plaqueTheme === 'yellow' || settings.plaqueTheme === 'light'
+                ? 'text-[#032A7A]'
+                : settings.plaqueTheme === 'dark'
+                ? 'text-dark-on-surface'
+                : 'text-[#FEAE01]'
+            }`}
+          >
             {activeSlide.title}
           </h1>
         </div>
@@ -404,6 +485,21 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
               {isPure ? 'visibility' : 'visibility_off'}
             </span>
             <span>{isPure ? 'Show Title' : 'Pure Photo'}</span>
+          </button>
+
+          {/* Shuffle Mode Toggle */}
+          <button
+            type="button"
+            aria-pressed={settings.shuffleOrder}
+            onClick={toggleShuffle}
+            className={`shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-dark-surface-container-high text-dark-on-surface font-label text-label-sm transition-colors duration-focus-snap ease-focus-snap hover:border-dark-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer ${
+              settings.shuffleOrder ? 'border border-dark-secondary' : 'border border-dark-outline-variant'
+            }`}
+          >
+            <span className="material-symbols-outlined text-title-md text-dark-secondary" aria-hidden="true">
+              shuffle
+            </span>
+            <span>{settings.shuffleOrder ? 'Shuffle On' : 'Shuffle Off'}</span>
           </button>
 
           {/* Transition Settings */}

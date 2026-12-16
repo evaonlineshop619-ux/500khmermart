@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { User } from '@supabase/supabase-js';
 import {
   CollectionCategory,
+  createShuffledDeck,
   SLIDE_CONSTRAINTS,
   SlideItem,
   SlideshowSettings,
@@ -31,6 +32,8 @@ interface AlbumBrowserProps {
   onSyncLocalSlides: () => Promise<void>;
   onFilterChange: (filter: CollectionCategory) => void;
   onSelectSlide: (slideId: string) => void;
+  onUpdateSettings: (patch: Partial<SlideshowSettings>) => void;
+  onOpenSettings: () => void;
   onStartSlideshow: (startSlideId?: string) => void;
   onAddSlides: (inputs: Omit<CreateSupabaseSlideInput, 'ownerId'>[]) => Promise<void>;
   onRemoveSlide: (slideId: string) => void | Promise<void>;
@@ -123,6 +126,8 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
   onRetryCloudLoad,
   onSyncLocalSlides,
   onSelectSlide,
+  onUpdateSettings,
+  onOpenSettings,
   onStartSlideshow,
   onAddSlides,
   onRemoveSlide,
@@ -185,10 +190,44 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
     };
   }, [stagedFiles, revokeStagedPreviews]);
 
+  const previewDeckRef = useRef<number[]>([]);
+  const previewDeckPosRef = useRef<number>(0);
+
+  useEffect(() => {
+    previewDeckRef.current = createShuffledDeck(filteredSlides.length, previewIndex);
+    previewDeckPosRef.current = 0;
+  }, [filteredSlides.length, settings.shuffleOrder]);
+
   const stepPreview = useCallback(
     (delta: number) => {
       if (filteredSlides.length <= 1 || !featuredSlide) return;
-      const nextIdx = (previewIndex + delta + filteredSlides.length) % filteredSlides.length;
+
+      let nextIdx: number;
+      if (settings.shuffleOrder) {
+        let deck = previewDeckRef.current;
+        if (deck.length !== filteredSlides.length) {
+          deck = createShuffledDeck(filteredSlides.length, previewIndex);
+          previewDeckRef.current = deck;
+          previewDeckPosRef.current = 0;
+        }
+        let nextPos = previewDeckPosRef.current + (delta >= 0 ? 1 : -1);
+        if (nextPos >= deck.length) {
+          const fresh = createShuffledDeck(filteredSlides.length);
+          if (fresh.length > 1 && fresh[0] === previewIndex) {
+            [fresh[0], fresh[1]] = [fresh[1], fresh[0]];
+          }
+          previewDeckRef.current = fresh;
+          previewDeckPosRef.current = 0;
+          nextIdx = fresh[0];
+        } else {
+          if (nextPos < 0) nextPos = deck.length - 1;
+          previewDeckPosRef.current = nextPos;
+          nextIdx = deck[nextPos];
+        }
+      } else {
+        nextIdx = (previewIndex + delta + filteredSlides.length) % filteredSlides.length;
+      }
+
       const nextSlide = filteredSlides[nextIdx];
       if (!nextSlide || nextSlide.id === featuredSlide.id) return;
 
@@ -214,6 +253,7 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
       filteredSlides,
       previewIndex,
       featuredSlide,
+      settings.shuffleOrder,
       settings.transitionStyle,
       settings.speedMs,
       onSelectSlide,
@@ -462,6 +502,19 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
 
             <button
               type="button"
+              onClick={onOpenSettings}
+              className="shrink-0 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-lg transition-colors duration-focus-snap ease-focus-snap hover:border-dark-primary hover:bg-dark-surface-container-highest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer"
+            >
+              <span
+                className="material-symbols-outlined text-title-md text-dark-secondary"
+                aria-hidden="true"
+              >
+                tune
+              </span>
+              <span>Transition Settings</span>
+            </button>
+            <button
+              type="button"
               onClick={openAddModal}
               className="shrink-0 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-lg transition-colors duration-focus-snap ease-focus-snap hover:border-dark-primary hover:bg-dark-surface-container-highest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer"
             >
@@ -475,7 +528,7 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => onStartSlideshow(filteredSlides[0]?.id)}
+              onClick={() => onStartSlideshow()}
               className="shrink-0 inline-flex items-center justify-center gap-2.5 px-6 py-3 rounded-full bg-dark-primary-container text-dark-on-primary-container font-label text-label-lg transition-colors duration-focus-snap ease-focus-snap hover:bg-dark-primary hover:text-dark-on-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer"
             >
               <span className="material-symbols-outlined text-title-md" aria-hidden="true">
@@ -680,16 +733,37 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
             </div>
 
             <div className="flex flex-col items-start md:items-end gap-gutter-sm shrink-0">
-              <button
-                type="button"
-                onClick={() => onStartSlideshow(featuredSlide.id)}
-                className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-dark-primary-container text-dark-on-primary-container font-label text-label-lg transition-colors duration-focus-snap ease-focus-snap hover:bg-dark-primary hover:text-dark-on-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer"
-              >
-                <span>Play From Selected</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-gutter-sm">
+                <button
+                  type="button"
+                  aria-pressed={settings.shuffleOrder}
+                  onClick={() => onUpdateSettings({ shuffleOrder: !settings.shuffleOrder })}
+                  className={`inline-flex items-center justify-center gap-2 px-4 py-3 rounded-full bg-dark-surface-container-high text-dark-on-surface font-label text-label-lg transition-colors duration-focus-snap ease-focus-snap hover:border-dark-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer ${
+                    settings.shuffleOrder
+                      ? 'border border-dark-secondary'
+                      : 'border border-dark-outline-variant'
+                  }`}
+                >
+                  <span
+                    className="material-symbols-outlined text-title-md text-dark-secondary"
+                    aria-hidden="true"
+                  >
+                    shuffle
+                  </span>
+                  <span>{settings.shuffleOrder ? 'Shuffle On' : 'Shuffle Off'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onStartSlideshow(featuredSlide.id)}
+                  className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-dark-primary-container text-dark-on-primary-container font-label text-label-lg transition-colors duration-focus-snap ease-focus-snap hover:bg-dark-primary hover:text-dark-on-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer"
+                >
+                  <span>Play From Selected</span>
+                </button>
+              </div>
               <span className="font-label text-label-sm text-dark-on-surface-variant">
+                {settings.shuffleOrder ? 'Shuffled order active' : 'Sequential order'} ·{' '}
                 {settings.showPlaque
-                  ? 'Title & location overlay enabled'
+                  ? 'Title overlay enabled'
                   : 'Pure photo mode active'}
               </span>
             </div>

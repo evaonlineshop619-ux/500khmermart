@@ -47,6 +47,8 @@ export interface SlideItem {
   source?: 'builtin' | 'cloud' | 'local';
 }
 
+export type PlaqueColorTheme = 'navy' | 'yellow' | 'dark' | 'light';
+
 export interface SlideshowSettings {
   transitionStyle: TransitionStyle;
   intervalSeconds: SlideIntervalSeconds;
@@ -55,6 +57,8 @@ export interface SlideshowSettings {
   continuousLoop: boolean;
   autoHideControls: boolean;
   showPlaque: boolean;
+  shuffleOrder: boolean;
+  plaqueTheme: PlaqueColorTheme;
 }
 
 export const DEFAULT_SETTINGS: SlideshowSettings = {
@@ -65,7 +69,30 @@ export const DEFAULT_SETTINGS: SlideshowSettings = {
   continuousLoop: true,
   autoHideControls: true,
   showPlaque: true,
+  shuffleOrder: true,
+  plaqueTheme: 'navy',
 };
+
+export function createShuffledDeck(length: number, firstIndex?: number): number[] {
+  if (length <= 0) return [];
+  const indices = Array.from({ length }, (_, i) => i);
+  for (let i = indices.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [indices[i], indices[j]] = [indices[j], indices[i]];
+  }
+  if (
+    firstIndex !== undefined &&
+    firstIndex >= 0 &&
+    firstIndex < length &&
+    indices[0] !== firstIndex
+  ) {
+    const pos = indices.indexOf(firstIndex);
+    if (pos > 0) {
+      [indices[0], indices[pos]] = [indices[pos], indices[0]];
+    }
+  }
+  return indices;
+}
 
 export const COLLECTION_FILTERS: { id: CollectionCategory; label: string }[] = [
   { id: 'all', label: 'All Collections' },
