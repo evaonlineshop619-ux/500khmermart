@@ -400,12 +400,12 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
           />
         </div>
 
-        {/* Top-Right: Standalone Permanent Time Clock (Blue 80% opacity background, yellow numbers) */}
-        <div className="pointer-events-auto flex items-center gap-2.5 py-2 px-5 -mr-[22px] mt-[8px] rounded-full bg-[#032A7A]/80 border-2 border-[#FEAE01]/60 shadow-2xl backdrop-blur-md">
-          <span className="material-symbols-outlined text-xl md:text-2xl text-[#FEAE01]" aria-hidden="true">
+        {/* Top-Right: Standalone Permanent Time Clock (Frosted glass blur background, dark blue text) */}
+        <div className="pointer-events-auto flex items-center gap-2.5 py-2 px-5 -mr-[22px] mt-[8px] rounded-full bg-white/55 border border-white/60 shadow-2xl backdrop-blur-xl">
+          <span className="material-symbols-outlined text-xl md:text-2xl text-[#032A7A]" aria-hidden="true">
             schedule
           </span>
-          <span className="font-mono text-xl md:text-2xl font-bold text-[#FEAE01] tabular-nums tracking-wide">
+          <span className="font-mono text-xl md:text-2xl font-bold text-[#032A7A] tabular-nums tracking-wide">
             {currentTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
           </span>
         </div>
