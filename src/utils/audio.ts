@@ -33,3 +33,13 @@ export function playTingChime(): void {
     // Ignore audio autoplay restrictions before first user interaction
   }
 }
+
+export function playHourlyChime(): void {
+  try {
+    const audio = new Audio('/assets/aistudio/speech-6a81e848-take1_187ebb05.mp3');
+    audio.volume = 1.0;
+    audio.play().catch(() => {});
+  } catch {
+    // Ignore autoplay restrictions
+  }
+}

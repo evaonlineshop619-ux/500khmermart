@@ -67,6 +67,8 @@ export interface SlideItem {
 
 export type PlaqueColorTheme = 'navy' | 'yellow' | 'dark' | 'light';
 
+export type SoundIntervalMinutes = 5 | 10 | 15 | 20 | 30;
+
 export interface SlideshowSettings {
   transitionStyle: TransitionStyle;
   intervalSeconds: SlideIntervalSeconds;
@@ -77,6 +79,7 @@ export interface SlideshowSettings {
   showPlaque: boolean;
   shuffleOrder: boolean;
   plaqueTheme: PlaqueColorTheme;
+  soundIntervalMinutes: SoundIntervalMinutes;
 }
 
 export const DEFAULT_SETTINGS: SlideshowSettings = {
@@ -89,6 +92,7 @@ export const DEFAULT_SETTINGS: SlideshowSettings = {
   showPlaque: true,
   shuffleOrder: true,
   plaqueTheme: 'navy',
+  soundIntervalMinutes: 10,
 };
 
 export function createShuffledDeck(length: number, firstIndex?: number): number[] {

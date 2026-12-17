@@ -8,6 +8,7 @@ import {
   TransitionStyle,
 } from '../data/slides';
 import { SlideImage } from './SlideImage';
+import { playHourlyChime } from '../utils/audio';
 
 interface TransitionSettingsProps {
   slides: SlideItem[];
@@ -47,6 +48,7 @@ const TRANSITION_OPTIONS: {
 ];
 
 const INTERVAL_OPTIONS: SlideIntervalSeconds[] = [5, 8, 12, 20, 30];
+const SOUND_INTERVAL_OPTIONS: number[] = [5, 10, 15, 20, 30];
 
 const SPEED_OPTIONS: { value: TransitionSpeedMs; label: string }[] = [
   { value: 300, label: 'Fast · 300ms' },
@@ -314,6 +316,45 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
                   </span>
                 </button>
               ))}
+            </div>
+
+            <div className="flex flex-col gap-gutter-sm pt-gutter-md border-t border-dark-outline-variant mt-gutter-sm">
+              <span className="font-title text-title-md text-dark-on-surface">
+                Background Sound Interval
+              </span>
+              <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant">
+                <div className="flex flex-wrap items-center gap-2">
+                  {SOUND_INTERVAL_OPTIONS.map((mins) => {
+                    const active = (settings.soundIntervalMinutes || 10) === mins;
+                    return (
+                      <button
+                        key={mins}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => onUpdateSettings({ soundIntervalMinutes: mins as any })}
+                        className={`shrink-0 px-3.5 py-1.5 rounded-full bg-dark-surface-container-high text-dark-on-surface font-mono text-mono-md tabular-nums transition-colors duration-focus-snap hover:border-dark-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary cursor-pointer ${
+                          active
+                            ? 'border-2 border-dark-primary font-bold'
+                            : 'border border-dark-outline-variant'
+                        }`}
+                      >
+                        {mins}mn
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => playHourlyChime()}
+                  className="shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-dark-primary-container text-dark-on-primary-container font-label text-label-sm hover:bg-dark-primary hover:text-dark-on-primary transition-colors cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                    volume_up
+                  </span>
+                  <span>Test Sound</span>
+                </button>
+              </div>
             </div>
 
             <div className="flex flex-col gap-gutter-sm pt-gutter-md border-t border-dark-outline-variant mt-gutter-sm">

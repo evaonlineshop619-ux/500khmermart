@@ -7,7 +7,7 @@ import {
   SlideshowSettings,
 } from '../data/slides';
 import { SlideImage } from './SlideImage';
-import { playTingChime } from '../utils/audio';
+import { playHourlyChime, playTingChime } from '../utils/audio';
 
 interface SlideshowPlaybackProps {
   slides: SlideItem[];
@@ -48,10 +48,17 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
 
   useEffect(() => {
     const timer = window.setInterval(() => {
-      setCurrentTime(new Date());
+      const now = new Date();
+      setCurrentTime(now);
+      const totalMinutes = now.getHours() * 60 + now.getMinutes();
+      const seconds = now.getSeconds();
+      const intervalMins = settings.soundIntervalMinutes || 10;
+      if (totalMinutes % intervalMins === 0 && seconds === 0) {
+        playHourlyChime();
+      }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [settings.soundIntervalMinutes]);
 
 
   const [isTransitioning, setIsTransitioning] = useState(false);
