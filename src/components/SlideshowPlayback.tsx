@@ -43,6 +43,16 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
   const [isNativeFullscreen, setIsNativeFullscreen] = useState(() =>
     typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false
   );
+  const [currentTime, setCurrentTime] = useState<Date>(() => new Date());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setCurrentTime(new Date());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [slideDirection, setSlideDirection] = useState<'next' | 'prev'>('next');
   const [prevSlide, setPrevSlide] = useState<SlideItem | null>(null);
@@ -83,6 +93,15 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
       setOsdVisible(false);
     }, 3000);
   }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    } else {
+      document.exitFullscreen().catch(() => {});
+    }
+    revealOsdTemporarily();
+  }, [revealOsdTemporarily]);
 
   useEffect(() => {
     return () => {
@@ -340,25 +359,15 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
         </div>
       </div>
 
-      {/* Top Safe-Zone: Hidden Playback Status Pill (Top-Right) */}
-      <header className="relative z-20 w-full px-6 md:px-tv-safe pt-gutter-lg flex items-center justify-end shrink-0">
-        <div
-          className="hidden items-center gap-gutter-sm px-4 py-2 rounded-full bg-dark-surface-container/90 border border-dark-outline-variant"
-        >
-          <span
-            className={`w-2 h-2 rounded-full ${
-              isPaused ? 'bg-dark-secondary' : 'bg-dark-tertiary'
-            }`}
-            aria-hidden="true"
-          />
-          <span className="font-mono text-mono-md text-dark-on-surface tabular-nums whitespace-nowrap">
-            {isPaused ? 'PAUSED' : `AUTO · ${settings.intervalSeconds}s`}
+      {/* Top Safe-Zone: Standalone Permanent Time Overlay (Moved to the Right) */}
+      <header className="relative z-20 w-full px-6 md:px-tv-safe pt-gutter-lg flex items-center justify-end shrink-0 pointer-events-none">
+        {/* Standalone Permanent Time Clock (Stays on screen at all times on the right) */}
+        <div className="pointer-events-auto flex items-center gap-2.5 py-1.5 px-4.5 -mr-[22px] mt-[8px] rounded-full bg-dark-surface-container/95 border border-dark-outline-variant shadow-lg backdrop-blur-md text-dark-on-surface">
+          <span className="material-symbols-outlined text-xl text-dark-secondary" aria-hidden="true">
+            schedule
           </span>
-          <span className="text-dark-outline-variant" aria-hidden="true">
-            ·
-          </span>
-          <span className="font-mono text-mono-md text-dark-secondary tabular-nums whitespace-nowrap">
-            {pad2(safeIndex + 1)} / {pad2(slides.length)}
+          <span className="font-mono text-xl font-semibold tabular-nums tracking-wide">
+            {currentTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
           </span>
         </div>
       </header>
@@ -446,6 +455,17 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
             </span>
           </button>
 
+          {/* Slide Progress Counter */}
+          <div className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-dark-surface-container-high text-dark-secondary border border-dark-outline-variant font-mono text-label-sm tabular-nums">
+            <span
+              className={`w-2 h-2 rounded-full ${
+                isPaused ? 'bg-dark-secondary' : 'bg-dark-tertiary'
+              }`}
+              aria-hidden="true"
+            />
+            <span>{pad2(safeIndex + 1)} / {pad2(slides.length)}</span>
+          </div>
+
           <span className="w-px h-4 bg-dark-outline-variant mx-0.5 shrink-0" aria-hidden="true" />
 
           {/* Interval Chip */}
@@ -519,6 +539,19 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
           >
             <span className="material-symbols-outlined text-title-md" aria-hidden="true">
               tune
+            </span>
+          </button>
+
+          {/* Fullscreen Toggle */}
+          <button
+            type="button"
+            aria-label={isNativeFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+            title={isNativeFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+            onClick={toggleFullscreen}
+            className="shrink-0 inline-flex items-center justify-center w-8 h-8 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant transition-colors duration-focus-snap ease-focus-snap hover:bg-dark-primary-container hover:text-dark-on-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+              {isNativeFullscreen ? 'fullscreen_exit' : 'fullscreen'}
             </span>
           </button>
 
