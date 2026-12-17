@@ -362,7 +362,7 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
       {/* Top Safe-Zone: Standalone Permanent Time Overlay (Moved to the Right) */}
       <header className="relative z-20 w-full px-6 md:px-tv-safe pt-gutter-lg flex items-center justify-end shrink-0 pointer-events-none">
         {/* Standalone Permanent Time Clock (Stays on screen at all times on the right) */}
-        <div className="pointer-events-auto flex items-center gap-2.5 py-1.5 px-4.5 -mr-[22px] mt-[8px] rounded-full bg-dark-surface-container/95 border border-dark-outline-variant shadow-lg backdrop-blur-md text-dark-on-surface">
+        <div className="pointer-events-auto flex items-center gap-2.5 py-1.5 px-4.5 -mr-[22px] mt-[8px] rounded-full bg-dark-surface-container/50 border border-dark-outline-variant/50 shadow-lg backdrop-blur-md text-dark-on-surface">
           <span className="material-symbols-outlined text-xl text-dark-secondary" aria-hidden="true">
             schedule
           </span>
