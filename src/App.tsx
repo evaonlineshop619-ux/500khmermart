@@ -237,12 +237,12 @@ export default function App() {
     setActionNotice('');
     try {
       for (const slide of localSlides) {
-        if (slide.src.startsWith('data:image/')) {
+        if (slide.src.startsWith('data:image/') || slide.src.startsWith('data:video/')) {
           const res = await fetch(slide.src);
           const blob = await res.blob();
-          const ext = blob.type.split('/')[1] || 'jpg';
+          const ext = blob.type.split('/')[1] || (blob.type.startsWith('video/') ? 'mp4' : 'jpg');
           const file = new File([blob], `${slide.id}.${ext}`, {
-            type: blob.type || 'image/jpeg',
+            type: blob.type || (ext === 'mp4' ? 'video/mp4' : 'image/jpeg'),
           });
           await createSupabaseSlide({
             file,

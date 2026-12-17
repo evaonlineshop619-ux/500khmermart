@@ -367,6 +367,7 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
               >
                 <SlideImage
                   src={outgoingPreviewSlide.src}
+                  mediaType={outgoingPreviewSlide.mediaType}
                   alt="Outgoing preview slide"
                   title={outgoingPreviewSlide.title}
                   location={outgoingPreviewSlide.location}
@@ -380,6 +381,7 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
               >
                 <SlideImage
                   src={outgoingPreviewSlide.src}
+                  mediaType={outgoingPreviewSlide.mediaType}
                   alt="Outgoing preview slide"
                   title={outgoingPreviewSlide.title}
                   location={outgoingPreviewSlide.location}
@@ -404,6 +406,7 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
               >
                 <SlideImage
                   src={previewSlide.src}
+                  mediaType={previewSlide.mediaType}
                   alt="Live 16:9 transition preview"
                   title={previewSlide.title}
                   location={previewSlide.location}

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   createShuffledDeck,
+  isVideoSrc,
   SlideIntervalSeconds,
   SlideItem,
   SlideshowSettings,
@@ -317,6 +318,7 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
           >
             <SlideImage
               src={prevSlide.src}
+              mediaType={prevSlide.mediaType}
               alt={prevSlide.title}
               title={prevSlide.title}
               location={prevSlide.location}
@@ -331,6 +333,7 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
           >
             <SlideImage
               src={prevSlide.src}
+              mediaType={prevSlide.mediaType}
               alt={prevSlide.title}
               title={prevSlide.title}
               location={prevSlide.location}
@@ -364,17 +367,33 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
         >
           <SlideImage
             src={activeSlide.src}
+            mediaType={activeSlide.mediaType}
             alt={activeSlide.title}
             title={activeSlide.title}
             location={activeSlide.location}
+            isPaused={isPaused}
+            onEnded={() => {
+              if (isVideoSrc(activeSlide.src, activeSlide.mediaType)) {
+                goNext();
+              }
+            }}
             className={`w-full h-full ${fitClass} object-center`}
           />
         </div>
       </div>
 
-      {/* Top Safe-Zone: Standalone Permanent Time Overlay (Moved to the Right) */}
-      <header className="relative z-20 w-full px-6 md:px-tv-safe pt-gutter-lg flex items-center justify-end shrink-0 pointer-events-none">
-        {/* Standalone Permanent Time Clock (Blue 80% opacity background, yellow numbers) */}
+      {/* Top Safe-Zone: Logo (Left) & Standalone Permanent Time Overlay (Right) */}
+      <header className="relative z-20 w-full px-6 md:px-tv-safe pt-gutter-lg flex items-center justify-between shrink-0 pointer-events-none">
+        {/* Top-Left: Brand Logo */}
+        <div className="pointer-events-auto flex items-center">
+          <img
+            src="/assets/aistudio/500_854a9d28.png"
+            alt="៥០០៛ ខ្មែរ Mart"
+            className="w-16 h-16 md:w-20 md:h-20 lg:w-22 lg:h-22 object-contain rounded-2xl shadow-xl select-none transition-transform hover:scale-105"
+          />
+        </div>
+
+        {/* Top-Right: Standalone Permanent Time Clock (Blue 80% opacity background, yellow numbers) */}
         <div className="pointer-events-auto flex items-center gap-2.5 py-2 px-5 -mr-[22px] mt-[8px] rounded-full bg-[#032A7A]/80 border-2 border-[#FEAE01]/60 shadow-2xl backdrop-blur-md">
           <span className="material-symbols-outlined text-xl md:text-2xl text-[#FEAE01]" aria-hidden="true">
             schedule
@@ -400,8 +419,8 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
           } ${isPure ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}
         >
           <img
-            src="/assets/aistudio/Profile_b827cfb2.jpg"
-            alt="500 Riel Khmer Mart logo"
+            src="/assets/aistudio/500_854a9d28.png"
+            alt="៥០០៛ ខ្មែរ Mart logo"
             className="w-14 h-14 object-contain rounded-xs shrink-0"
           />
           <h1

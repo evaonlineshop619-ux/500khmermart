@@ -26,9 +26,26 @@ export const SLIDE_CONSTRAINTS = {
   COLLECTION_LABEL_MAX: 60,
   SRC_MAX: 920000,
   SRC_PATTERN:
-    /^(https?:\/\/.+|data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+|\/assets\/.+|\/src\/assets\/.+)$/,
+    /^(https?:\/\/.+|data:(image\/(jpeg|jpg|png|webp|gif)|video\/(mp4|webm|quicktime|ogg));base64,[A-Za-z0-9+/=]+|\/assets\/.+|\/src\/assets\/.+|blob:.+)$/,
   HIDDEN_BUILTINS_MAX: 20,
 } as const;
+
+export function isVideoSrc(src?: string, mediaType?: 'image' | 'video'): boolean {
+  if (mediaType === 'video') return true;
+  if (mediaType === 'image') return false;
+  if (!src) return false;
+  if (src.startsWith('data:video/')) return true;
+  const clean = src.split('?')[0].split('#')[0].toLowerCase();
+  return (
+    clean.endsWith('.mp4') ||
+    clean.endsWith('.webm') ||
+    clean.endsWith('.mov') ||
+    clean.endsWith('.m4v') ||
+    clean.endsWith('.ogg') ||
+    clean.endsWith('.ogv') ||
+    clean.endsWith('.mkv')
+  );
+}
 
 export interface SlideItem {
   id: string;
@@ -45,6 +62,7 @@ export interface SlideItem {
   visibility?: 'public' | 'private';
   createdAtMs?: number;
   source?: 'builtin' | 'cloud' | 'local';
+  mediaType?: 'image' | 'video';
 }
 
 export type PlaqueColorTheme = 'navy' | 'yellow' | 'dark' | 'light';

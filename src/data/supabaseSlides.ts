@@ -1,7 +1,7 @@
-import { SlideItem, SLIDE_CONSTRAINTS, clampNonEmpty } from './slides';
+import { SlideItem, SLIDE_CONSTRAINTS, clampNonEmpty, isVideoSrc } from './slides';
 import { SUPABASE_BUCKET, supabase } from '../lib/supabase';
 
-const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB raw image support
+const MAX_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB image & video support
 
 export interface SupabaseSlideRow {
   id: string;
@@ -40,6 +40,7 @@ function rowToSlideItem(row: SupabaseSlideRow): SlideItem {
     visibility: row.visibility,
     createdAtMs: row.created_at ? Date.parse(row.created_at) || 0 : 0,
     source: 'cloud',
+    mediaType: isVideoSrc(row.src) ? 'video' : 'image',
   };
 }
 
@@ -79,11 +80,14 @@ export async function fetchSupabasePublicSlides(): Promise<FetchSlidesResult> {
 
 function getSafeExtension(file: File): string {
   const fromName = file.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '');
-  if (fromName && ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'].includes(fromName)) {
+  if (
+    fromName &&
+    ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif', 'mp4', 'webm', 'mov', 'm4v', 'ogv'].includes(fromName)
+  ) {
     return fromName;
   }
   const fromMime = file.type.split('/').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '');
-  return fromMime || 'jpg';
+  return fromMime || (file.type.startsWith('video/') ? 'mp4' : 'jpg');
 }
 
 export interface CreateSupabaseSlideInput {
@@ -111,11 +115,13 @@ export async function createSupabaseSlide(input: CreateSupabaseSlideInput): Prom
   let storagePath: string | null = null;
 
   if (input.file) {
-    if (!input.file.type.startsWith('image/')) {
-      throw new Error('Please select a valid image file.');
+    const isImage = input.file.type.startsWith('image/');
+    const isVideo = input.file.type.startsWith('video/');
+    if (!isImage && !isVideo) {
+      throw new Error('Please select a valid image or video file.');
     }
     if (input.file.size > MAX_UPLOAD_BYTES) {
-      throw new Error('Image exceeds the 25 MB file size limit.');
+      throw new Error('File exceeds the 100 MB upload limit.');
     }
 
     const ext = getSafeExtension(input.file);

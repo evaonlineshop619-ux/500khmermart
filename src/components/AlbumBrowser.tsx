@@ -3,6 +3,7 @@ import type { User } from '@supabase/supabase-js';
 import {
   CollectionCategory,
   createShuffledDeck,
+  isVideoSrc,
   SLIDE_CONSTRAINTS,
   SlideItem,
   SlideshowSettings,
@@ -370,22 +371,25 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
   const handleFilesSelected = (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
     setUploadError('');
-    const imageFiles = Array.from(fileList).filter((f) => f.type.startsWith('image/'));
-    if (imageFiles.length === 0) {
-      setUploadError('Please choose a valid image file (PNG, JPG, WebP, etc.).');
+    const mediaFiles = Array.from(fileList).filter(
+      (f) => f.type.startsWith('image/') || f.type.startsWith('video/')
+    );
+    if (mediaFiles.length === 0) {
+      setUploadError('Please choose a valid photo or video file (JPG, PNG, WebP, MP4, WebM, etc.).');
       return;
     }
 
-    const oversized = imageFiles.find((f) => f.size > 25 * 1024 * 1024);
+    const oversized = mediaFiles.find((f) => f.size > 100 * 1024 * 1024);
     if (oversized) {
-      setUploadError(`${oversized.name} exceeds the 25 MB limit.`);
+      setUploadError(`${oversized.name} exceeds the 100 MB limit.`);
       return;
     }
 
-    const staged = imageFiles.map((file) => ({
+    const staged = mediaFiles.map((file) => ({
       name: file.name,
       file,
       previewUrl: URL.createObjectURL(file),
+      isVideo: file.type.startsWith('video/'),
     }));
     setStagedFiles(staged);
     setUploadUrl('');
@@ -418,11 +422,11 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
 
       const trimmedUrl = uploadUrl.trim();
       if (!trimmedUrl) {
-        setUploadError('Select an image file or paste an image URL.');
+        setUploadError('Select a photo/video file or paste a media URL.');
         return;
       }
       if (!/^https?:\/\/.+/.test(trimmedUrl)) {
-        setUploadError('Please enter a valid public https:// or http:// image URL.');
+        setUploadError('Please enter a valid public https:// or http:// URL.');
         return;
       }
 
@@ -549,9 +553,9 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                 className="material-symbols-outlined text-title-md text-dark-secondary"
                 aria-hidden="true"
               >
-                add_photo_alternate
+                video_library
               </span>
-              <span>Add Photo</span>
+              <span>Add Photos & Videos</span>
             </button>
             <button
               type="button"
@@ -634,6 +638,7 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
               >
                 <SlideImage
                   src={prevPreviewSlide.src}
+                  mediaType={prevPreviewSlide.mediaType}
                   alt={prevPreviewSlide.title}
                   title={prevPreviewSlide.title}
                   location={prevPreviewSlide.location}
@@ -647,6 +652,7 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
               >
                 <SlideImage
                   src={prevPreviewSlide.src}
+                  mediaType={prevPreviewSlide.mediaType}
                   alt={prevPreviewSlide.title}
                   title={prevPreviewSlide.title}
                   location={prevPreviewSlide.location}
@@ -676,6 +682,7 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
             >
               <SlideImage
                 src={featuredSlide.src}
+                mediaType={featuredSlide.mediaType}
                 alt={featuredSlide.title}
                 title={featuredSlide.title}
                 location={featuredSlide.location}
@@ -833,9 +840,9 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-dark-primary-container text-dark-on-primary-container font-label text-label-lg hover:bg-dark-primary hover:text-dark-on-primary transition-colors cursor-pointer"
             >
               <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                add_photo_alternate
+                video_library
               </span>
-              <span>Add Photo</span>
+              <span>Add Photos & Videos</span>
             </button>
           </div>
         ) : (
@@ -861,14 +868,21 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                   aria-label={`Play ${slide.cardTitle}`}
                   className="text-left flex flex-col w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary cursor-pointer"
                 >
-                  <div className="aspect-video w-full bg-dark-surface-container-high overflow-hidden">
+                  <div className="aspect-video w-full bg-dark-surface-container-high overflow-hidden relative">
                     <SlideImage
                       src={slide.src}
+                      mediaType={slide.mediaType}
                       alt={slide.title}
                       title={slide.cardTitle}
                       location={slide.cardLocation}
                       className="w-full h-full object-contain transition-transform duration-osd-reveal group-hover:scale-[1.02]"
                     />
+                    {isVideoSrc(slide.src, slide.mediaType) && (
+                      <span className="absolute top-2 left-2 z-10 flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/75 text-[#FEAE01] font-mono text-xs border border-[#FEAE01]/40 backdrop-blur-xs">
+                        <span className="material-symbols-outlined text-xs" aria-hidden="true">videocam</span>
+                        <span>VIDEO</span>
+                      </span>
+                    )}
                   </div>
                 </button>
 
@@ -1025,7 +1039,7 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="image/*"
+                  accept="image/*,video/*"
                   multiple
                   className="hidden"
                   onChange={(e) => handleFilesSelected(e.target.files)}
@@ -1041,7 +1055,7 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                     <span className="font-title text-title-md text-dark-on-surface">
                       {stagedFiles.length === 1
                         ? `${stagedFiles[0].name} (${formatFileSizeMb(stagedFiles[0].file.size)})`
-                        : `${stagedFiles.length} original images selected`}
+                        : `${stagedFiles.length} files selected`}
                     </span>
                     <span className="font-mono text-mono-md text-dark-tertiary">
                       Full original quality · Click to choose different files
@@ -1050,10 +1064,10 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                 ) : (
                   <div className="flex flex-col gap-0.5">
                     <span className="font-title text-title-md text-dark-on-surface">
-                      Click to choose image files or drag &amp; drop
+                      Click to choose photos or videos, or drag &amp; drop
                     </span>
                     <span className="font-body text-body-md text-dark-on-surface-variant">
-                      Supports original PNG, JPG, WebP up to 25 MB without compression
+                      Supports PNG, JPG, WebP, MP4, WebM up to 100 MB
                     </span>
                   </div>
                 )}
@@ -1064,17 +1078,17 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                 <div className="aspect-video w-full max-h-48 rounded-xs overflow-hidden border border-dark-outline-variant bg-dark-surface-container-lowest flex items-center justify-center">
                   <SlideImage
                     src={modalPreviewSrc}
-                    alt={uploadTitle || 'Selected photo preview'}
+                    alt={uploadTitle || 'Selected media preview'}
                     className="w-full h-full object-contain"
                   />
                 </div>
               )}
 
-              {/* Or Image URL */}
+              {/* Or Media URL */}
               {stagedFiles.length === 0 && (
                 <label className="flex flex-col gap-1.5">
                   <span className="font-label text-label-sm text-dark-on-surface-variant">
-                    Or paste Image URL
+                    Or paste Photo / Video URL
                   </span>
                   <input
                     type="url"
