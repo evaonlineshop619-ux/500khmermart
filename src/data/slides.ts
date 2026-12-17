@@ -101,74 +101,7 @@ export const COLLECTION_FILTERS: { id: CollectionCategory; label: string }[] = [
   { id: 'botanical', label: 'Botanical Studies' },
 ];
 
-export const SLIDES: SlideItem[] = [
-  {
-    id: 'sadoer-wine-red',
-    category: 'campaigns',
-    collectionLabel: 'Studio Campaigns',
-    cardTitle: 'Sadoer Wine Red Campaign',
-    title: 'Sadoer Wine Red Hair Care Campaign',
-    cardLocation: 'Seoul Flagship Studio',
-    location: 'Seoul Flagship Studio',
-    src: sadoerWineRedImg,
-    source: 'builtin',
-  },
-  {
-    id: 'sadoer-purple-mint',
-    category: 'campaigns',
-    collectionLabel: 'Studio Campaigns',
-    cardTitle: 'Sadoer Purple Grass Mint',
-    title: 'Sadoer Purple Grass Mint Relief',
-    cardLocation: 'Botanical Lobby Display',
-    location: 'Botanical Lobby Display',
-    src: sadoerPurpleMintImg,
-    source: 'builtin',
-  },
-  {
-    id: 'travertine-light',
-    category: 'architecture',
-    collectionLabel: 'Art & Architecture',
-    cardTitle: 'Travertine Light Study',
-    title: 'Travertine Light & Bronze Study',
-    cardLocation: 'Kunsthalle Zurich',
-    location: 'Kunsthalle Gallery, Zurich',
-    src: travertineLightImg,
-    source: 'builtin',
-  },
-  {
-    id: 'botanical-slate',
-    category: 'botanical',
-    collectionLabel: 'Botanical Studies',
-    cardTitle: 'Botanical Slate Apothecary',
-    title: 'Eucalyptus & Slate Apothecary',
-    cardLocation: 'Atelier Copenhagen',
-    location: 'Atelier North Wing, Copenhagen',
-    src: botanicalSlateImg,
-    source: 'builtin',
-  },
-  {
-    id: 'terracotta-obsidian',
-    category: 'architecture',
-    collectionLabel: 'Art & Architecture',
-    cardTitle: 'Terracotta & Obsidian Vessels',
-    title: 'Terracotta & Obsidian Vessels',
-    cardLocation: 'Design Pavilion, Milan',
-    location: 'Design Pavilion, Milan',
-    src: terracottaObsidianImg,
-    source: 'builtin',
-  },
-  {
-    id: 'maple-pavilion',
-    category: 'architecture',
-    collectionLabel: 'Art & Architecture',
-    cardTitle: 'Maple Pavilion at Twilight',
-    title: 'Maple Pavilion at Twilight',
-    cardLocation: 'Higashiyama, Kyoto',
-    location: 'Higashiyama Ward, Kyoto',
-    src: maplePavilionImg,
-    source: 'builtin',
-  },
-];
+export const SLIDES: SlideItem[] = [];
 
 export function clampNonEmpty(value: string, fallback: string, maxLen: number): string {
   const trimmed = value.trim();

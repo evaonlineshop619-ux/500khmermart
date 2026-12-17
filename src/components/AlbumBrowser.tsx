@@ -141,7 +141,7 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
 
   const featuredSlide = useMemo(() => {
     const found = filteredSlides.find((s) => s.id === selectedSlideId);
-    return found || filteredSlides[0] || slides[0];
+    return found || filteredSlides[0] || slides[0] || null;
   }, [filteredSlides, selectedSlideId, slides]);
 
   const [isPreviewPlaying, setIsPreviewPlaying] = useState(true);

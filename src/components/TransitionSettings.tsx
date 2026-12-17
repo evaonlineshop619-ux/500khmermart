@@ -107,7 +107,7 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
     }, settings.speedMs);
   };
 
-  const previewSlide = previewPool[previewIdx] || slides[0];
+  const previewSlide = previewPool[previewIdx] || slides[0] || null;
   const outgoingPreviewSlide = prevPreviewIdx !== null ? previewPool[prevPreviewIdx] : null;
   const fitClass = settings.fitPhoto ? 'object-contain' : 'object-cover';
 

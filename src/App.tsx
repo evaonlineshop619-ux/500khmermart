@@ -62,7 +62,7 @@ export default function App() {
   const [localHiddenBuiltInIds, setLocalHiddenBuiltInIds] = useState<string[]>(() =>
     loadHiddenBuiltInIds()
   );
-  const [selectedSlideId, setSelectedSlideId] = useState<string>(SLIDES[0].id);
+  const [selectedSlideId, setSelectedSlideId] = useState<string>(SLIDES[0]?.id || '');
   const [playbackIndex, setPlaybackIndex] = useState<number>(0);
   const [settings, setSettings] = useState<SlideshowSettings>(() => loadSavedSettings());
   const [actionNotice, setActionNotice] = useState<string>('');
