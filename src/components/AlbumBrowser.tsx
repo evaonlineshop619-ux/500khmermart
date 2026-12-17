@@ -623,17 +623,27 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-center p-5 rounded-sm bg-dark-surface-container-low border border-dark-outline-variant">
           <div className="lg:col-span-4 aspect-video rounded-xs overflow-hidden border border-dark-outline-variant bg-dark-surface-container-lowest relative group/preview">
             {/* Outgoing Preview Frame */}
-            {isPreviewTransitioning && prevPreviewSlide && (
+            {isPreviewTransitioning && prevPreviewSlide && settings.transitionStyle === 'Slide Push' && (
               <div
-                className="absolute inset-0 w-full h-full flex items-center justify-center"
+                className="absolute inset-0 z-10 w-full h-full flex items-center justify-center pointer-events-none"
                 style={{
-                  animation:
-                    settings.transitionStyle === 'Slide Push'
-                      ? `${
-                          previewDirection === 'next' ? 'slide-push-out-next' : 'slide-push-out-prev'
-                        } ${settings.speedMs}ms ease-in-out forwards`
-                      : `slide-fade-out ${settings.speedMs}ms ease-in-out forwards`,
+                  animation: `${
+                    previewDirection === 'next' ? 'slide-push-out-next' : 'slide-push-out-prev'
+                  } ${settings.speedMs}ms ease-in-out forwards`,
                 }}
+              >
+                <SlideImage
+                  src={prevPreviewSlide.src}
+                  alt={prevPreviewSlide.title}
+                  title={prevPreviewSlide.title}
+                  location={prevPreviewSlide.location}
+                  className={`w-full h-full ${previewFitClass}`}
+                />
+              </div>
+            )}
+            {isPreviewTransitioning && prevPreviewSlide && settings.transitionStyle !== 'Slide Push' && (
+              <div
+                className="absolute inset-0 z-10 w-full h-full flex items-center justify-center pointer-events-none opacity-100"
               >
                 <SlideImage
                   src={prevPreviewSlide.src}
@@ -648,19 +658,17 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
             {/* Active Preview Frame */}
             <div
               key={featuredSlide.id}
-              className="w-full h-full flex items-center justify-center"
+              className="absolute inset-0 z-20 w-full h-full flex items-center justify-center"
               style={{
                 animation:
                   settings.transitionStyle === 'Slide Push' && isPreviewTransitioning
                     ? `${
                         previewDirection === 'next' ? 'slide-push-in-next' : 'slide-push-in-prev'
                       } ${settings.speedMs}ms ease-in-out forwards`
-                    : settings.transitionStyle === 'Crossfade' && isPreviewTransitioning
+                    : (settings.transitionStyle === 'Crossfade' || settings.transitionStyle === 'Gentle Pan & Zoom') && isPreviewTransitioning
                     ? `slide-fade-in ${settings.speedMs}ms ease-in-out forwards`
                     : settings.transitionStyle === 'Gentle Pan & Zoom'
-                    ? isPreviewTransitioning
-                      ? `slide-fade-in ${settings.speedMs}ms ease-in-out, gentle-pan-zoom 4s ease-out forwards`
-                      : isPreviewPlaying
+                    ? isPreviewPlaying
                       ? 'gentle-pan-zoom 4s ease-out forwards'
                       : 'none'
                     : undefined,

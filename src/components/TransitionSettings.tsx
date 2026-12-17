@@ -358,15 +358,25 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
           </div>
 
           <div className="aspect-video w-full rounded-xs bg-dark-surface-container-lowest border border-dark-outline-variant overflow-hidden relative flex items-center justify-center">
-            {isAnimatingPreview && outgoingPreviewSlide && (
+            {isAnimatingPreview && outgoingPreviewSlide && settings.transitionStyle === 'Slide Push' && (
               <div
-                className="absolute inset-0 w-full h-full flex items-center justify-center"
+                className="absolute inset-0 z-10 w-full h-full flex items-center justify-center pointer-events-none"
                 style={{
-                  animation:
-                    settings.transitionStyle === 'Slide Push'
-                      ? `slide-push-out-next ${settings.speedMs}ms ease-in-out forwards`
-                      : `slide-fade-out ${settings.speedMs}ms ease-in-out forwards`,
+                  animation: `slide-push-out-next ${settings.speedMs}ms ease-in-out forwards`,
                 }}
+              >
+                <SlideImage
+                  src={outgoingPreviewSlide.src}
+                  alt="Outgoing preview slide"
+                  title={outgoingPreviewSlide.title}
+                  location={outgoingPreviewSlide.location}
+                  className={`w-full h-full ${fitClass} object-center`}
+                />
+              </div>
+            )}
+            {isAnimatingPreview && outgoingPreviewSlide && settings.transitionStyle !== 'Slide Push' && (
+              <div
+                className="absolute inset-0 z-10 w-full h-full flex items-center justify-center pointer-events-none opacity-100"
               >
                 <SlideImage
                   src={outgoingPreviewSlide.src}
@@ -380,17 +390,15 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
             {previewSlide && (
               <div
                 key={previewSlide.id}
-                className="w-full h-full flex items-center justify-center"
+                className="absolute inset-0 z-20 w-full h-full flex items-center justify-center"
                 style={{
                   animation:
                     settings.transitionStyle === 'Slide Push' && isAnimatingPreview
                       ? `slide-push-in-next ${settings.speedMs}ms ease-in-out forwards`
-                      : settings.transitionStyle === 'Crossfade' && isAnimatingPreview
+                      : (settings.transitionStyle === 'Crossfade' || settings.transitionStyle === 'Gentle Pan & Zoom') && isAnimatingPreview
                       ? `slide-fade-in ${settings.speedMs}ms ease-in-out forwards`
                       : settings.transitionStyle === 'Gentle Pan & Zoom'
-                      ? isAnimatingPreview
-                        ? `slide-fade-in ${settings.speedMs}ms ease-in-out, gentle-pan-zoom ${settings.intervalSeconds}s ease-out forwards`
-                        : `gentle-pan-zoom ${settings.intervalSeconds}s ease-out forwards`
+                      ? `gentle-pan-zoom ${settings.intervalSeconds}s ease-out forwards`
                       : undefined,
                 }}
               >

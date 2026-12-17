@@ -60,6 +60,8 @@ export const SlideImage: React.FC<SlideImageProps> = ({
     <img
       src={activeSrc}
       alt={alt}
+      loading="eager"
+      decoding="async"
       referrerPolicy="no-referrer"
       onError={handleError}
       className={className}

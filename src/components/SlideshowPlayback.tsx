@@ -69,6 +69,24 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slides.length, settings.shuffleOrder]);
 
+  // Preload upcoming slides into browser cache to eliminate decoding/network delays and avoid black flashes
+  useEffect(() => {
+    if (slides.length <= 1) return;
+    const nextIdx =
+      settings.shuffleOrder && shuffleDeck.length > 0
+        ? shuffleDeck[(deckPos + 1) % shuffleDeck.length]
+        : (safeIndex + 1) % slides.length;
+    const prevIdx = (safeIndex - 1 + slides.length) % slides.length;
+
+    [nextIdx, prevIdx].forEach((idx) => {
+      const targetSlide = slides[idx];
+      if (targetSlide?.src) {
+        const img = new Image();
+        img.src = targetSlide.src;
+      }
+    });
+  }, [safeIndex, slides, settings.shuffleOrder, shuffleDeck, deckPos]);
+
   const idleTimerRef = useRef<number | null>(null);
   const transitionTimerRef = useRef<number | null>(null);
 
@@ -290,7 +308,7 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
         {/* Outgoing frame during transition */}
         {isTransitioning && prevSlide && settings.transitionStyle === 'Slide Push' && (
           <div
-            className="absolute inset-0 w-full h-full flex items-center justify-center"
+            className="absolute inset-0 z-10 w-full h-full flex items-center justify-center pointer-events-none"
             style={{
               animation: `${
                 slideDirection === 'next' ? 'slide-push-out-next' : 'slide-push-out-prev'
@@ -309,10 +327,7 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
 
         {isTransitioning && prevSlide && settings.transitionStyle !== 'Slide Push' && (
           <div
-            className="absolute inset-0 w-full h-full flex items-center justify-center"
-            style={{
-              animation: `slide-fade-out ${settings.speedMs}ms ease-in-out forwards`,
-            }}
+            className="absolute inset-0 z-10 w-full h-full flex items-center justify-center pointer-events-none opacity-100"
           >
             <SlideImage
               src={prevSlide.src}
@@ -327,7 +342,7 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
         {/* Active Slide Frame */}
         <div
           key={activeSlide.id}
-          className={`w-full h-full flex items-center justify-center ${
+          className={`absolute inset-0 z-20 w-full h-full flex items-center justify-center ${
             settings.transitionStyle === 'Gentle Pan & Zoom' && !isPaused
               ? 'animate-gentle-pan'
               : ''
@@ -338,12 +353,10 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
                 ? `${
                     slideDirection === 'next' ? 'slide-push-in-next' : 'slide-push-in-prev'
                   } ${settings.speedMs}ms ease-in-out forwards`
-                : settings.transitionStyle === 'Crossfade' && isTransitioning
+                : (settings.transitionStyle === 'Crossfade' || settings.transitionStyle === 'Gentle Pan & Zoom') && isTransitioning
                 ? `slide-fade-in ${settings.speedMs}ms ease-in-out forwards`
                 : settings.transitionStyle === 'Gentle Pan & Zoom'
-                ? isTransitioning
-                  ? `slide-fade-in ${settings.speedMs}ms ease-in-out, gentle-pan-zoom ${settings.intervalSeconds}s ease-out forwards`
-                  : isPaused
+                ? isPaused
                   ? 'none'
                   : `gentle-pan-zoom ${settings.intervalSeconds}s ease-out forwards`
                 : undefined,
@@ -361,12 +374,12 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
 
       {/* Top Safe-Zone: Standalone Permanent Time Overlay (Moved to the Right) */}
       <header className="relative z-20 w-full px-6 md:px-tv-safe pt-gutter-lg flex items-center justify-end shrink-0 pointer-events-none">
-        {/* Standalone Permanent Time Clock (Stays on screen at all times on the right) */}
-        <div className="pointer-events-auto flex items-center gap-2.5 py-1.5 px-4.5 -mr-[22px] mt-[8px] rounded-full bg-dark-surface-container/50 border border-dark-outline-variant/50 shadow-lg backdrop-blur-md text-dark-on-surface">
-          <span className="material-symbols-outlined text-xl text-dark-secondary" aria-hidden="true">
+        {/* Standalone Permanent Time Clock (Blue 80% opacity background, yellow numbers) */}
+        <div className="pointer-events-auto flex items-center gap-2.5 py-2 px-5 -mr-[22px] mt-[8px] rounded-full bg-[#032A7A]/80 border-2 border-[#FEAE01]/60 shadow-2xl backdrop-blur-md">
+          <span className="material-symbols-outlined text-xl md:text-2xl text-[#FEAE01]" aria-hidden="true">
             schedule
           </span>
-          <span className="font-mono text-xl font-semibold tabular-nums tracking-wide">
+          <span className="font-mono text-xl md:text-2xl font-bold text-[#FEAE01] tabular-nums tracking-wide">
             {currentTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
           </span>
         </div>
