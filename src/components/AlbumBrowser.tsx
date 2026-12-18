@@ -1073,6 +1073,10 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
             ·
           </span>
           <span>@ponleupst</span>
+          <span className="text-dark-outline-variant" aria-hidden="true">
+            ·
+          </span>
+          <span>@eva-team</span>
         </div>
       </footer>
 
