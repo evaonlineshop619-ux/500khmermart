@@ -69,15 +69,56 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
     createShuffledDeck(slides.length, safeIndex)
   );
   const [deckPos, setDeckPos] = useState<number>(0);
+  const seenSlideIdsRef = useRef<Set<string>>(new Set(slides.map((s) => s.id)));
+  const prevShuffleOrderRef = useRef<boolean>(settings.shuffleOrder);
 
   useEffect(() => {
+    const prevSeen = seenSlideIdsRef.current;
+    const shuffleChanged = prevShuffleOrderRef.current !== settings.shuffleOrder;
+    prevShuffleOrderRef.current = settings.shuffleOrder;
+
+    const newlyAddedIndices: number[] = [];
+    if (prevSeen.size > 0) {
+      slides.forEach((slide, idx) => {
+        if (!prevSeen.has(slide.id) && idx !== safeIndex) {
+          newlyAddedIndices.push(idx);
+        }
+      });
+    }
+
+    const sameSlideIds =
+      prevSeen.size === slides.length && slides.every((slide) => prevSeen.has(slide.id));
+
+    seenSlideIdsRef.current = new Set(slides.map((s) => s.id));
+
+    if (!shuffleChanged && sameSlideIds && shuffleDeck.length === slides.length) {
+      return;
+    }
+
+    if (settings.shuffleOrder && newlyAddedIndices.length > 0 && slides.length > 1) {
+      const newlyAddedSet = new Set(newlyAddedIndices);
+      const remaining: number[] = [];
+      for (let i = 0; i < slides.length; i += 1) {
+        if (i !== safeIndex && !newlyAddedSet.has(i)) {
+          remaining.push(i);
+        }
+      }
+      for (let i = remaining.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [remaining[i], remaining[j]] = [remaining[j], remaining[i]];
+      }
+      setShuffleDeck([safeIndex, ...newlyAddedIndices, ...remaining]);
+      setDeckPos(0);
+      return;
+    }
+
     setShuffleDeck(createShuffledDeck(slides.length, safeIndex));
     setDeckPos(0);
-    // Re-seed deck when slide count or shuffle mode changes
+    // Re-seed deck when slide list membership or shuffle mode changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slides.length, settings.shuffleOrder]);
+  }, [slides, settings.shuffleOrder]);
 
-  // Preload upcoming slides into browser cache to eliminate decoding/network delays and avoid black flashes
+  // Preload upcoming image slides into browser cache to eliminate decoding/network delays and avoid black flashes
   useEffect(() => {
     if (slides.length <= 1) return;
     const nextIdx =
@@ -88,7 +129,7 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
 
     [nextIdx, prevIdx].forEach((idx) => {
       const targetSlide = slides[idx];
-      if (targetSlide?.src) {
+      if (targetSlide?.src && !isVideoSrc(targetSlide.src, targetSlide.mediaType)) {
         const img = new Image();
         img.src = targetSlide.src;
       }
@@ -217,13 +258,15 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
     triggerSlideTransition(safeIndex - 1, 'prev');
   }, [slides.length, settings.shuffleOrder, shuffleDeck, deckPos, safeIndex, triggerSlideTransition]);
 
+  const isActiveVideo = isVideoSrc(activeSlide?.src, activeSlide?.mediaType);
+
   useEffect(() => {
-    if (isPaused || slides.length <= 1) return;
+    if (isPaused || slides.length <= 1 || isActiveVideo) return;
     const timer = window.setInterval(() => {
       goNext();
     }, settings.intervalSeconds * 1000);
     return () => window.clearInterval(timer);
-  }, [isPaused, slides.length, settings.intervalSeconds, goNext]);
+  }, [isPaused, slides.length, isActiveVideo, settings.intervalSeconds, goNext]);
 
   const togglePause = useCallback(() => {
     setIsPaused((prev) => !prev);

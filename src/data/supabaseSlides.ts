@@ -24,7 +24,7 @@ export interface FetchSlidesResult {
   errorMessage?: string;
 }
 
-function rowToSlideItem(row: SupabaseSlideRow): SlideItem {
+export function rowToSlideItem(row: SupabaseSlideRow): SlideItem {
   return {
     id: row.id,
     category: row.category || 'campaigns',
@@ -42,6 +42,10 @@ function rowToSlideItem(row: SupabaseSlideRow): SlideItem {
     source: 'cloud',
     mediaType: isVideoSrc(row.src) ? 'video' : 'image',
   };
+}
+
+export function getSlidesSignature(slides: SlideItem[]): string {
+  return slides.map((s) => `${s.id}:${s.title}:${s.src}`).join('|');
 }
 
 export async function fetchSupabasePublicSlides(): Promise<FetchSlidesResult> {

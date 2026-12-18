@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { User } from '@supabase/supabase-js';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { RealtimeChannel, User } from '@supabase/supabase-js';
 import { supabase } from './lib/supabase';
 import {
   CollectionCategory,
@@ -21,6 +21,9 @@ import {
   CreateSupabaseSlideInput,
   deleteSupabaseSlide,
   fetchSupabasePublicSlides,
+  getSlidesSignature,
+  rowToSlideItem,
+  SupabaseSlideRow,
   updateSupabaseSlideTitle,
 } from './data/supabaseSlides';
 import { AlbumBrowser } from './components/AlbumBrowser';
@@ -67,6 +70,91 @@ export default function App() {
   const [settings, setSettings] = useState<SlideshowSettings>(() => loadSavedSettings());
   const [actionNotice, setActionNotice] = useState<string>('');
 
+  const syncChannelRef = useRef<RealtimeChannel | null>(null);
+  const cloudSlidesRef = useRef<SlideItem[]>(cloudSlides);
+  const lastCloudSigRef = useRef<string>('');
+  const localSlidesRef = useRef<SlideItem[]>(localSlides);
+  const hiddenBuiltInsRef = useRef<string[]>(localHiddenBuiltInIds);
+  const activeFilterRef = useRef<CollectionCategory>(activeFilter);
+  const screenRef = useRef<ScreenView>(screen);
+  const selectedSlideIdRef = useRef<string>(selectedSlideId);
+  const playbackIndexRef = useRef<number>(playbackIndex);
+
+  cloudSlidesRef.current = cloudSlides;
+  localSlidesRef.current = localSlides;
+  hiddenBuiltInsRef.current = localHiddenBuiltInIds;
+  activeFilterRef.current = activeFilter;
+  screenRef.current = screen;
+  selectedSlideIdRef.current = selectedSlideId;
+  playbackIndexRef.current = playbackIndex;
+
+  const commitCloudSlides = useCallback(
+    (updater: SlideItem[] | ((prev: SlideItem[]) => SlideItem[])) => {
+      const prevCloud = cloudSlidesRef.current;
+      const nextCloud =
+        typeof updater === 'function' ? updater(prevCloud) : updater;
+      const nextSig = getSlidesSignature(nextCloud);
+      if (nextSig === lastCloudSigRef.current) {
+        return;
+      }
+
+      const hiddenSet = new Set(hiddenBuiltInsRef.current);
+      const builtIns = SLIDES.filter((s) => !hiddenSet.has(s.id));
+      const buildPlaylist = (cloudList: SlideItem[]) => {
+        const merged = [...cloudList, ...localSlidesRef.current, ...builtIns];
+        return activeFilterRef.current === 'all'
+          ? merged
+          : merged.filter((s) => s.category === activeFilterRef.current);
+      };
+
+      const prevPlaylist = buildPlaylist(prevCloud);
+      const nextPlaylist = buildPlaylist(nextCloud);
+      const currentlyPlayingId =
+        screenRef.current === 'playback'
+          ? prevPlaylist[playbackIndexRef.current]?.id || selectedSlideIdRef.current
+          : selectedSlideIdRef.current;
+
+      lastCloudSigRef.current = nextSig;
+      cloudSlidesRef.current = nextCloud;
+      setCloudSlides(nextCloud);
+
+      if (screenRef.current === 'playback' && currentlyPlayingId && nextPlaylist.length > 0) {
+        const preservedIdx = nextPlaylist.findIndex((s) => s.id === currentlyPlayingId);
+        if (preservedIdx >= 0 && preservedIdx !== playbackIndexRef.current) {
+          setPlaybackIndex(preservedIdx);
+        } else if (preservedIdx < 0) {
+          const clamped = Math.min(playbackIndexRef.current, nextPlaylist.length - 1);
+          setPlaybackIndex(clamped);
+          setSelectedSlideId(nextPlaylist[clamped].id);
+        }
+      } else if (!selectedSlideIdRef.current && nextPlaylist.length > 0) {
+        setSelectedSlideId(nextPlaylist[0].id);
+      }
+    },
+    []
+  );
+
+  const broadcastSlidesSync = useCallback(
+    (
+      payload:
+        | { action: 'add'; slides: SlideItem[] }
+        | { action: 'update'; slideId: string; title: string }
+        | { action: 'delete'; slideId: string }
+        | { action: 'refresh' }
+    ) => {
+      const channel = syncChannelRef.current;
+      if (!channel) return;
+      channel
+        .send({
+          type: 'broadcast',
+          event: 'slides_sync',
+          payload,
+        })
+        .catch(() => {});
+    },
+    []
+  );
+
   const refreshCloudSlides = useCallback(async () => {
     const res = await fetchSupabasePublicSlides();
     setNeedsTableSetup(res.needsTableSetup);
@@ -74,9 +162,9 @@ export default function App() {
       setActionNotice(res.errorMessage);
     } else {
       setActionNotice('');
-      setCloudSlides(res.slides);
+      commitCloudSlides(res.slides);
     }
-  }, []);
+  }, [commitCloudSlides]);
 
   // Track Supabase Auth session
   useEffect(() => {
@@ -113,26 +201,113 @@ export default function App() {
     };
   }, []);
 
-  // Load Supabase public slides + subscribe to realtime changes if enabled
+  // Load Supabase public slides + subscribe to instant cross-device realtime sync
   useEffect(() => {
     refreshCloudSlides();
     if (!supabase) return;
 
     const channel = supabase
-      .channel('public-slides-sync')
+      .channel('public-slides-sync', {
+        config: {
+          broadcast: { self: false },
+        },
+      })
+      .on('broadcast', { event: 'slides_sync' }, ({ payload }) => {
+        if (!payload || typeof payload !== 'object') return;
+        const msg = payload as
+          | { action: 'add'; slides: SlideItem[] }
+          | { action: 'update'; slideId: string; title: string }
+          | { action: 'delete'; slideId: string }
+          | { action: 'refresh' };
+
+        if (msg.action === 'add' && Array.isArray(msg.slides)) {
+          commitCloudSlides((prev) => {
+            const existingIds = new Set(prev.map((s) => s.id));
+            const incoming = msg.slides.filter((s) => s && s.id && !existingIds.has(s.id));
+            return incoming.length > 0 ? [...incoming, ...prev] : prev;
+          });
+        } else if (msg.action === 'update' && msg.slideId) {
+          commitCloudSlides((prev) =>
+            prev.map((s) =>
+              s.id === msg.slideId ? { ...s, title: msg.title, cardTitle: msg.title } : s
+            )
+          );
+        } else if (msg.action === 'delete' && msg.slideId) {
+          commitCloudSlides((prev) => prev.filter((s) => s.id !== msg.slideId));
+        } else if (msg.action === 'refresh') {
+          refreshCloudSlides();
+        }
+      })
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'slides' },
-        () => {
-          refreshCloudSlides();
+        (change) => {
+          if (change.eventType === 'INSERT' && change.new) {
+            const row = change.new as SupabaseSlideRow;
+            if (row.visibility === 'public') {
+              const incoming = rowToSlideItem(row);
+              commitCloudSlides((prev) =>
+                prev.some((s) => s.id === incoming.id) ? prev : [incoming, ...prev]
+              );
+            }
+          } else if (change.eventType === 'UPDATE' && change.new) {
+            const row = change.new as SupabaseSlideRow;
+            const updated = rowToSlideItem(row);
+            commitCloudSlides((prev) =>
+              row.visibility === 'public'
+                ? prev.some((s) => s.id === updated.id)
+                  ? prev.map((s) => (s.id === updated.id ? updated : s))
+                  : [updated, ...prev]
+                : prev.filter((s) => s.id !== updated.id)
+            );
+          } else if (change.eventType === 'DELETE' && change.old) {
+            const oldId = (change.old as { id?: string }).id;
+            if (oldId) {
+              commitCloudSlides((prev) => prev.filter((s) => s.id !== oldId));
+            }
+          } else {
+            refreshCloudSlides();
+          }
         }
       )
-      .subscribe();
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          refreshCloudSlides();
+        }
+      });
+
+    syncChannelRef.current = channel;
+
+    const handleVisibilityOrOnline = () => {
+      if (document.visibilityState === 'visible') {
+        refreshCloudSlides();
+      }
+    };
+
+    const handleFocus = () => {
+      refreshCloudSlides();
+    };
+
+    window.addEventListener('focus', handleFocus);
+    window.addEventListener('online', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrOnline);
+
+    // Lightweight silent background sync fallback for kiosk/TV screens
+    const pollTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        refreshCloudSlides();
+      }
+    }, 8000);
 
     return () => {
+      window.clearInterval(pollTimer);
+      window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('online', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrOnline);
+      syncChannelRef.current = null;
       supabase?.removeChannel(channel);
     };
-  }, [refreshCloudSlides]);
+  }, [refreshCloudSlides, commitCloudSlides]);
 
   const hiddenBuiltInSet = useMemo(() => new Set(localHiddenBuiltInIds), [localHiddenBuiltInIds]);
 
@@ -219,16 +394,17 @@ export default function App() {
       }
 
       if (createdSlides.length > 0) {
-        setCloudSlides((prev) => [...createdSlides, ...prev]);
+        commitCloudSlides((prev) => [...createdSlides, ...prev]);
         setSelectedSlideId(createdSlides[0].id);
         setNeedsTableSetup(false);
+        broadcastSlidesSync({ action: 'add', slides: createdSlides });
       }
 
       if (activeFilter !== 'all') {
         setActiveFilter('all');
       }
     },
-    [activeFilter, user?.id]
+    [activeFilter, user?.id, commitCloudSlides, broadcastSlidesSync]
   );
 
   const handleSyncLocalSlides = useCallback(async () => {
@@ -262,6 +438,7 @@ export default function App() {
       }
       setLocalSlides([]);
       await refreshCloudSlides();
+      broadcastSlidesSync({ action: 'refresh' });
       setActionNotice('All local photos are now published to Supabase.');
     } catch (err) {
       setActionNotice(
@@ -270,7 +447,7 @@ export default function App() {
     } finally {
       setIsSyncingLocal(false);
     }
-  }, [localSlides, user?.id, refreshCloudSlides]);
+  }, [localSlides, user?.id, refreshCloudSlides, broadcastSlidesSync]);
 
   const handleRemoveSlide = useCallback(
     async (slideId: string) => {
@@ -288,7 +465,8 @@ export default function App() {
       } else if (target?.source === 'cloud') {
         try {
           await deleteSupabaseSlide(target);
-          setCloudSlides((prev) => prev.filter((s) => s.id !== slideId));
+          commitCloudSlides((prev) => prev.filter((s) => s.id !== slideId));
+          broadcastSlidesSync({ action: 'delete', slideId });
         } catch (err) {
           setActionNotice(
             err instanceof Error
@@ -308,7 +486,7 @@ export default function App() {
         return remaining[0]?.id || '';
       });
     },
-    [allSlides]
+    [allSlides, commitCloudSlides, broadcastSlidesSync]
   );
 
   const handleUpdateSlideTitle = useCallback(
@@ -320,9 +498,10 @@ export default function App() {
       if (target.source === 'cloud') {
         try {
           await updateSupabaseSlideTitle(slideId, trimmed);
-          setCloudSlides((prev) =>
+          commitCloudSlides((prev) =>
             prev.map((s) => (s.id === slideId ? { ...s, title: trimmed, cardTitle: trimmed } : s))
           );
+          broadcastSlidesSync({ action: 'update', slideId, title: trimmed });
         } catch (err) {
           setActionNotice(err instanceof Error ? err.message : 'Failed to update title.');
         }
@@ -332,7 +511,7 @@ export default function App() {
         await saveCustomSlide(updated);
       }
     },
-    [allSlides]
+    [allSlides, commitCloudSlides, broadcastSlidesSync]
   );
 
   const handleStartSlideshow = useCallback(
@@ -340,12 +519,19 @@ export default function App() {
       if (!startSlideId && settings.shuffleOrder && activePlaylist.length > 1) {
         const randomIdx = Math.floor(Math.random() * activePlaylist.length);
         setPlaybackIndex(randomIdx);
+        if (activePlaylist[randomIdx]) {
+          setSelectedSlideId(activePlaylist[randomIdx].id);
+        }
         setScreen('playback');
         return;
       }
       const targetId = startSlideId || selectedSlideId;
       const idx = activePlaylist.findIndex((s) => s.id === targetId);
-      setPlaybackIndex(idx >= 0 ? idx : 0);
+      const resolvedIdx = idx >= 0 ? idx : 0;
+      setPlaybackIndex(resolvedIdx);
+      if (activePlaylist[resolvedIdx]) {
+        setSelectedSlideId(activePlaylist[resolvedIdx].id);
+      }
       setScreen('playback');
     },
     [activePlaylist, selectedSlideId, settings.shuffleOrder]

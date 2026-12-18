@@ -67,7 +67,7 @@ alter table public.slides add column if not exists owner_id uuid references auth
 alter table public.slides add column if not exists created_at timestamptz not null default now();
 
 grant usage on schema public to anon, authenticated;
-grant select, insert, delete on public.slides to anon, authenticated;
+grant select, insert, update, delete on public.slides to anon, authenticated;
 
 alter table public.slides enable row level security;
 
@@ -79,9 +79,21 @@ drop policy if exists "Allow insert slides" on public.slides;
 create policy "Allow insert slides" on public.slides
   for insert to anon, authenticated with check (true);
 
+drop policy if exists "Allow update slides" on public.slides;
+create policy "Allow update slides" on public.slides
+  for update to anon, authenticated using (true) with check (true);
+
 drop policy if exists "Allow delete slides" on public.slides;
 create policy "Allow delete slides" on public.slides
   for delete to anon, authenticated using (true);
+
+do $$
+begin
+  alter publication supabase_realtime add table public.slides;
+exception
+  when duplicate_object then null;
+  when undefined_object then null;
+end $$;
 
 drop policy if exists "Public read album-photos" on storage.objects;
 create policy "Public read album-photos" on storage.objects
