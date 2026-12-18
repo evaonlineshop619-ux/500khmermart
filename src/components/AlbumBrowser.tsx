@@ -522,13 +522,13 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
               tv_displays
             </span>
             <h1 className="font-headline text-headline-md text-dark-on-surface whitespace-nowrap">
-              Atelier Frame
+              500 Mart Slide
             </h1>
           </div>
 
           {/* Right Actions */}
-          <div className="flex flex-wrap items-center gap-gutter-md shrink-0">
-            <span className="shrink-0 font-mono text-mono-md text-dark-secondary px-3 py-1.5 rounded-full bg-dark-surface-container border border-dark-outline-variant tabular-nums whitespace-nowrap">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5 md:gap-gutter-md">
+            <span className="shrink-0 font-mono text-[10px] sm:text-mono-md text-dark-secondary px-2 py-1 sm:px-3 sm:py-1.5 rounded-full bg-dark-surface-container border border-dark-outline-variant tabular-nums whitespace-nowrap">
               16:9 · TV NATIVE
             </span>
 
@@ -538,25 +538,25 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                   type="button"
                   onClick={onSignOut}
                   title={user.email || 'Signed in'}
-                  className="shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-dark-surface-container text-dark-on-surface border border-dark-outline-variant font-label text-label-sm transition-colors duration-focus-snap hover:border-dark-primary cursor-pointer whitespace-nowrap"
+                  className="shrink-0 inline-flex items-center gap-1 sm:gap-2 px-2.5 py-1.5 sm:px-4 sm:py-2.5 rounded-full bg-dark-surface-container text-dark-on-surface border border-dark-outline-variant font-label text-xs sm:text-label-sm transition-colors duration-focus-snap hover:border-dark-primary cursor-pointer whitespace-nowrap"
                 >
                   <span
-                    className="material-symbols-outlined text-title-md text-dark-tertiary"
+                    className="material-symbols-outlined text-sm sm:text-title-md text-dark-tertiary"
                     aria-hidden="true"
                   >
                     verified_user
                   </span>
-                  <span className="max-w-36 truncate">{user.email || 'Account'}</span>
+                  <span className="max-w-24 sm:max-w-36 truncate">{user.email || 'Account'}</span>
                   <span className="text-dark-on-surface-variant">· Sign Out</span>
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={() => setIsAuthModalOpen(true)}
-                  className="shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-dark-surface-container text-dark-on-surface border border-dark-outline-variant font-label text-label-lg transition-colors duration-focus-snap hover:border-dark-primary cursor-pointer whitespace-nowrap"
+                  className="shrink-0 inline-flex items-center gap-1 sm:gap-2 px-2.5 py-1.5 sm:px-4 sm:py-2.5 rounded-full bg-dark-surface-container text-dark-on-surface border border-dark-outline-variant font-label text-xs sm:text-label-lg transition-colors duration-focus-snap hover:border-dark-primary cursor-pointer whitespace-nowrap"
                 >
                   <span
-                    className="material-symbols-outlined text-title-md text-dark-secondary"
+                    className="material-symbols-outlined text-sm sm:text-title-md text-dark-secondary"
                     aria-hidden="true"
                   >
                     login
@@ -568,10 +568,10 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
             <button
               type="button"
               onClick={onOpenSettings}
-              className="shrink-0 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-lg transition-colors duration-focus-snap ease-focus-snap hover:border-dark-primary hover:bg-dark-surface-container-highest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer"
+              className="shrink-0 inline-flex items-center justify-center gap-1 sm:gap-2 px-2.5 py-1.5 sm:px-4 sm:py-2.5 md:px-5 md:py-3 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-xs sm:text-label-lg transition-colors duration-focus-snap ease-focus-snap hover:border-dark-primary hover:bg-dark-surface-container-highest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer"
             >
               <span
-                className="material-symbols-outlined text-title-md text-dark-secondary"
+                className="material-symbols-outlined text-sm sm:text-title-md text-dark-secondary"
                 aria-hidden="true"
               >
                 tune
@@ -581,10 +581,10 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
             <button
               type="button"
               onClick={openAddModal}
-              className="shrink-0 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-lg transition-colors duration-focus-snap ease-focus-snap hover:border-dark-primary hover:bg-dark-surface-container-highest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer"
+              className="shrink-0 inline-flex items-center justify-center gap-1 sm:gap-2 px-2.5 py-1.5 sm:px-4 sm:py-2.5 md:px-5 md:py-3 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-xs sm:text-label-lg transition-colors duration-focus-snap ease-focus-snap hover:border-dark-primary hover:bg-dark-surface-container-highest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer"
             >
               <span
-                className="material-symbols-outlined text-title-md text-dark-secondary"
+                className="material-symbols-outlined text-sm sm:text-title-md text-dark-secondary"
                 aria-hidden="true"
               >
                 video_library
@@ -594,9 +594,9 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
             <button
               type="button"
               onClick={() => onStartSlideshow()}
-              className="shrink-0 inline-flex items-center justify-center gap-2.5 px-6 py-3 rounded-full bg-dark-primary-container text-dark-on-primary-container font-label text-label-lg transition-colors duration-focus-snap ease-focus-snap hover:bg-dark-primary hover:text-dark-on-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer"
+              className="shrink-0 inline-flex items-center justify-center gap-1 sm:gap-2 px-3 py-1.5 sm:px-5 sm:py-2.5 md:px-6 md:py-3 rounded-full bg-dark-primary-container text-dark-on-primary-container font-label text-xs sm:text-label-lg transition-colors duration-focus-snap ease-focus-snap hover:bg-dark-primary hover:text-dark-on-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer"
             >
-              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+              <span className="material-symbols-outlined text-sm sm:text-title-md" aria-hidden="true">
                 play_arrow
               </span>
               <span>Start Slideshow</span>
@@ -1069,6 +1069,10 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
             ·
           </span>
           <span>H Pure Photo</span>
+          <span className="text-dark-outline-variant" aria-hidden="true">
+            ·
+          </span>
+          <span>@ponleupst</span>
         </div>
       </footer>
 
