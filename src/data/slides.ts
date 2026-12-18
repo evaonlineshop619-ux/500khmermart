@@ -63,6 +63,15 @@ export interface SlideItem {
   createdAtMs?: number;
   source?: 'builtin' | 'cloud' | 'local';
   mediaType?: 'image' | 'video';
+  repeatCount?: number;
+}
+
+export const MAX_REPEAT_PER_ROUND = 10;
+
+export function clampRepeatCount(value: unknown): number {
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num)) return 1;
+  return Math.max(1, Math.min(MAX_REPEAT_PER_ROUND, Math.round(num)));
 }
 
 export type PlaqueColorTheme = 'navy' | 'yellow' | 'dark' | 'light';
@@ -114,6 +123,79 @@ export function createShuffledDeck(length: number, firstIndex?: number): number[
     }
   }
   return indices;
+}
+
+export function buildRoundDeck(
+  slides: SlideItem[],
+  shuffleOrder: boolean,
+  firstIndex?: number
+): number[] {
+  const n = slides.length;
+  if (n <= 0) return [];
+  if (n === 1) return [0];
+
+  const hasRepeats = slides.some((s) => clampRepeatCount(s.repeatCount) > 1);
+  if (!hasRepeats) {
+    if (shuffleOrder) {
+      return createShuffledDeck(n, firstIndex);
+    }
+    const start =
+      firstIndex !== undefined && firstIndex >= 0 && firstIndex < n ? firstIndex : 0;
+    return Array.from({ length: n }, (_, offset) => (start + offset) % n);
+  }
+
+  const entries: { idx: number; pos: number }[] = [];
+  for (let i = 0; i < n; i += 1) {
+    const count = clampRepeatCount(slides[i].repeatCount);
+    const phase = shuffleOrder ? Math.random() : (i + 0.5) / n;
+    for (let k = 0; k < count; k += 1) {
+      const jitter = shuffleOrder ? (Math.random() - 0.5) * (0.25 / count) : 0;
+      const basePos = shuffleOrder ? ((k + phase) / count) % 1 : (k + phase) / count;
+      entries.push({ idx: i, pos: basePos + jitter });
+    }
+  }
+
+  entries.sort((a, b) => a.pos - b.pos);
+  const deck = entries.map((e) => e.idx);
+
+  // Reduce back-to-back duplicate slides within the round
+  for (let i = 1; i < deck.length; i += 1) {
+    if (deck[i] === deck[i - 1]) {
+      for (let j = 0; j < deck.length; j += 1) {
+        if (j === i || j === i - 1) continue;
+        const candidate = deck[j];
+        const prevOk = candidate !== deck[i - 1];
+        const nextOk = i + 1 >= deck.length || candidate !== deck[i + 1];
+        const targetPrevOk = j === 0 || deck[i] !== deck[j - 1];
+        const targetNextOk = j + 1 >= deck.length || deck[i] !== deck[j + 1];
+        if (prevOk && nextOk && targetPrevOk && targetNextOk) {
+          [deck[i], deck[j]] = [deck[j], deck[i]];
+          break;
+        }
+      }
+    }
+  }
+
+  if (
+    firstIndex !== undefined &&
+    firstIndex >= 0 &&
+    firstIndex < n &&
+    deck[0] !== firstIndex
+  ) {
+    const pos = deck.indexOf(firstIndex);
+    if (pos > 0) {
+      deck.splice(pos, 1);
+      deck.unshift(firstIndex);
+    }
+    if (deck.length > 2 && deck[0] === deck[1]) {
+      const swapIdx = deck.findIndex((val, idx) => idx > 1 && val !== deck[0]);
+      if (swapIdx > 1) {
+        [deck[1], deck[swapIdx]] = [deck[swapIdx], deck[1]];
+      }
+    }
+  }
+
+  return deck;
 }
 
 export const COLLECTION_FILTERS: { id: CollectionCategory; label: string }[] = [

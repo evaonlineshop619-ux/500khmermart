@@ -11,6 +11,7 @@ interface SlideImageProps {
   style?: React.CSSProperties;
   isPaused?: boolean;
   onEnded?: () => void;
+  thumbnailMode?: boolean;
 }
 
 export const SlideImage: React.FC<SlideImageProps> = ({
@@ -23,6 +24,7 @@ export const SlideImage: React.FC<SlideImageProps> = ({
   style,
   isPaused = false,
   onEnded,
+  thumbnailMode = false,
 }) => {
   const [activeSrc, setActiveSrc] = useState(src);
   const [hasError, setHasError] = useState(false);
@@ -36,13 +38,13 @@ export const SlideImage: React.FC<SlideImageProps> = ({
   const isVideo = isVideoSrc(activeSrc, mediaType);
 
   useEffect(() => {
-    if (!videoRef.current || !isVideo) return;
+    if (thumbnailMode || !videoRef.current || !isVideo) return;
     if (isPaused) {
       videoRef.current.pause();
     } else {
       videoRef.current.play().catch(() => {});
     }
-  }, [isPaused, isVideo]);
+  }, [isPaused, isVideo, thumbnailMode]);
 
   const handleError = () => {
     if (activeSrc.endsWith('=s0')) {
@@ -55,18 +57,18 @@ export const SlideImage: React.FC<SlideImageProps> = ({
   if (hasError) {
     return (
       <div
-        className={`w-full h-full flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-dark-surface-container-high via-dark-surface-container to-dark-surface-container-lowest p-6 text-center ${className}`}
+        className={`w-full h-full flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-dark-surface-container-high via-dark-surface-container to-dark-surface-container-lowest p-4 text-center ${className}`}
         style={style}
         role="img"
         aria-label={alt}
       >
-        <span className="material-symbols-outlined text-headline-lg text-dark-secondary" aria-hidden="true">
+        <span className="material-symbols-outlined text-headline-md text-dark-secondary" aria-hidden="true">
           {isVideo ? 'videocam_off' : 'photo_library'}
         </span>
-        <span className="font-title text-title-md text-dark-on-surface max-w-md text-balance">
+        <span className="font-title text-xs text-dark-on-surface max-w-md text-balance line-clamp-2">
           {title || alt}
         </span>
-        {location && (
+        {!thumbnailMode && location && (
           <span className="font-mono text-mono-md text-dark-on-surface-variant">
             {location}
           </span>
@@ -76,6 +78,25 @@ export const SlideImage: React.FC<SlideImageProps> = ({
   }
 
   if (isVideo) {
+    if (thumbnailMode) {
+      const thumbVideoSrc =
+        !activeSrc.includes('#') && !activeSrc.startsWith('data:') && !activeSrc.startsWith('blob:')
+          ? `${activeSrc}#t=0.1`
+          : activeSrc;
+
+      return (
+        <video
+          src={thumbVideoSrc}
+          muted
+          playsInline
+          preload="metadata"
+          onError={handleError}
+          className={className}
+          style={style}
+        />
+      );
+    }
+
     return (
       <video
         ref={videoRef}
@@ -95,8 +116,9 @@ export const SlideImage: React.FC<SlideImageProps> = ({
     <img
       src={activeSrc}
       alt={alt}
-      loading="eager"
+      loading={thumbnailMode ? 'lazy' : 'eager'}
       decoding="async"
+      fetchPriority={thumbnailMode ? 'low' : 'auto'}
       referrerPolicy="no-referrer"
       onError={handleError}
       className={className}

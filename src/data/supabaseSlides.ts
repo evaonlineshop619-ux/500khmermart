@@ -1,4 +1,10 @@
-import { SlideItem, SLIDE_CONSTRAINTS, clampNonEmpty, isVideoSrc } from './slides';
+import {
+  clampNonEmpty,
+  clampRepeatCount,
+  isVideoSrc,
+  SlideItem,
+  SLIDE_CONSTRAINTS,
+} from './slides';
 import { SUPABASE_BUCKET, supabase } from '../lib/supabase';
 
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB image & video support
@@ -15,6 +21,7 @@ export interface SupabaseSlideRow {
   storage_path?: string | null;
   visibility: 'public' | 'private';
   owner_id?: string | null;
+  repeat_count?: number | null;
   created_at?: string;
 }
 
@@ -41,11 +48,15 @@ export function rowToSlideItem(row: SupabaseSlideRow): SlideItem {
     createdAtMs: row.created_at ? Date.parse(row.created_at) || 0 : 0,
     source: 'cloud',
     mediaType: isVideoSrc(row.src) ? 'video' : 'image',
+    repeatCount:
+      row.repeat_count !== undefined && row.repeat_count !== null
+        ? clampRepeatCount(row.repeat_count)
+        : undefined,
   };
 }
 
 export function getSlidesSignature(slides: SlideItem[]): string {
-  return slides.map((s) => `${s.id}:${s.title}:${s.src}`).join('|');
+  return slides.map((s) => `${s.id}:${s.title}:${s.src}:${s.repeatCount ?? 1}`).join('|');
 }
 
 export async function fetchSupabasePublicSlides(): Promise<FetchSlidesResult> {
@@ -55,9 +66,7 @@ export async function fetchSupabasePublicSlides(): Promise<FetchSlidesResult> {
 
   const { data, error } = await supabase
     .from('slides')
-    .select(
-      'id, title, card_title, location, card_location, category, collection_label, src, storage_path, visibility, owner_id, created_at'
-    )
+    .select('*')
     .eq('visibility', 'public')
     .order('created_at', { ascending: false })
     .limit(100);
@@ -100,6 +109,7 @@ export interface CreateSupabaseSlideInput {
   title: string;
   location?: string;
   ownerId?: string | null;
+  repeatCount?: number;
 }
 
 export async function createSupabaseSlide(input: CreateSupabaseSlideInput): Promise<SlideItem> {
@@ -157,27 +167,44 @@ export async function createSupabaseSlide(input: CreateSupabaseSlideInput): Prom
     finalSrc = trimmed;
   }
 
-  const rowPayload = {
+  const repeatCount = clampRepeatCount(input.repeatCount);
+  const baseRowPayload: Omit<SupabaseSlideRow, 'created_at'> = {
     id,
     title,
     card_title: title,
     location,
     card_location: location,
-    category: 'campaigns' as const,
+    category: 'campaigns',
     collection_label: 'Studio Campaigns',
     src: finalSrc,
     storage_path: storagePath,
-    visibility: 'public' as const,
+    visibility: 'public',
     owner_id: input.ownerId || null,
   };
+  const payloadWithRepeat: Omit<SupabaseSlideRow, 'created_at'> =
+    repeatCount > 1 ? { ...baseRowPayload, repeat_count: repeatCount } : baseRowPayload;
 
-  const { data, error: insertError } = await supabase
+  let insertResult = await supabase
     .from('slides')
-    .insert(rowPayload)
-    .select(
-      'id, title, card_title, location, card_location, category, collection_label, src, storage_path, visibility, owner_id, created_at'
-    )
+    .insert(payloadWithRepeat)
+    .select('*')
     .single();
+
+  if (
+    insertResult.error &&
+    repeatCount > 1 &&
+    (insertResult.error.code === '42703' ||
+      insertResult.error.code === 'PGRST204' ||
+      insertResult.error.message.includes('repeat_count'))
+  ) {
+    insertResult = await supabase
+      .from('slides')
+      .insert(baseRowPayload)
+      .select('*')
+      .single();
+  }
+
+  const { data, error: insertError } = insertResult;
 
   if (insertError) {
     if (storagePath) {
@@ -189,7 +216,8 @@ export async function createSupabaseSlide(input: CreateSupabaseSlideInput): Prom
     throw new Error(insertError.message);
   }
 
-  return rowToSlideItem(data as SupabaseSlideRow);
+  const created = rowToSlideItem(data as SupabaseSlideRow);
+  return { ...created, repeatCount };
 }
 
 export async function updateSupabaseSlideTitle(slideId: string, newTitle: string): Promise<void> {
@@ -205,6 +233,32 @@ export async function updateSupabaseSlideTitle(slideId: string, newTitle: string
   if (error) {
     throw new Error(error.message);
   }
+}
+
+export async function updateSupabaseSlideRepeatCount(
+  slideId: string,
+  repeatCount: number
+): Promise<{ persistedToDb: boolean }> {
+  if (!supabase) {
+    return { persistedToDb: false };
+  }
+  const clamped = clampRepeatCount(repeatCount);
+  const { error } = await supabase
+    .from('slides')
+    .update({ repeat_count: clamped })
+    .eq('id', slideId);
+
+  if (error) {
+    if (
+      error.code === '42703' ||
+      error.code === 'PGRST204' ||
+      error.message.includes('repeat_count')
+    ) {
+      return { persistedToDb: false };
+    }
+    throw new Error(error.message);
+  }
+  return { persistedToDb: true };
 }
 
 export async function deleteSupabaseSlide(slide: SlideItem): Promise<void> {

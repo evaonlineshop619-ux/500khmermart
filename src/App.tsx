@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RealtimeChannel, User } from '@supabase/supabase-js';
 import { supabase } from './lib/supabase';
 import {
+  clampRepeatCount,
   CollectionCategory,
   loadSavedSettings,
   saveSettings,
@@ -24,6 +25,7 @@ import {
   getSlidesSignature,
   rowToSlideItem,
   SupabaseSlideRow,
+  updateSupabaseSlideRepeatCount,
   updateSupabaseSlideTitle,
 } from './data/supabaseSlides';
 import { AlbumBrowser } from './components/AlbumBrowser';
@@ -31,6 +33,7 @@ import { SlideshowPlayback } from './components/SlideshowPlayback';
 import { TransitionSettings } from './components/TransitionSettings';
 
 const HIDDEN_BUILTINS_KEY = 'atelier_frame_hidden_builtins_v1';
+const SLIDE_REPEATS_KEY = 'atelier_frame_slide_repeats_v1';
 
 function loadHiddenBuiltInIds(): string[] {
   try {
@@ -46,6 +49,33 @@ function loadHiddenBuiltInIds(): string[] {
 function saveHiddenBuiltInIds(ids: string[]): void {
   try {
     window.localStorage.setItem(HIDDEN_BUILTINS_KEY, JSON.stringify(ids));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function loadSlideRepeats(): Record<string, number> {
+  try {
+    const raw = window.localStorage.getItem(SLIDE_REPEATS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const clean: Record<string, number> = {};
+    for (const [id, val] of Object.entries(parsed)) {
+      const clamped = clampRepeatCount(val);
+      if (clamped > 1) {
+        clean[id] = clamped;
+      }
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
+function saveSlideRepeats(repeats: Record<string, number>): void {
+  try {
+    window.localStorage.setItem(SLIDE_REPEATS_KEY, JSON.stringify(repeats));
   } catch {
     // Ignore storage errors
   }
@@ -68,6 +98,7 @@ export default function App() {
   const [selectedSlideId, setSelectedSlideId] = useState<string>(SLIDES[0]?.id || '');
   const [playbackIndex, setPlaybackIndex] = useState<number>(0);
   const [settings, setSettings] = useState<SlideshowSettings>(() => loadSavedSettings());
+  const [slideRepeats, setSlideRepeats] = useState<Record<string, number>>(() => loadSlideRepeats());
   const [actionNotice, setActionNotice] = useState<string>('');
 
   const syncChannelRef = useRef<RealtimeChannel | null>(null);
@@ -79,6 +110,7 @@ export default function App() {
   const screenRef = useRef<ScreenView>(screen);
   const selectedSlideIdRef = useRef<string>(selectedSlideId);
   const playbackIndexRef = useRef<number>(playbackIndex);
+  const slideRepeatsRef = useRef<Record<string, number>>(slideRepeats);
 
   cloudSlidesRef.current = cloudSlides;
   localSlidesRef.current = localSlides;
@@ -87,6 +119,7 @@ export default function App() {
   screenRef.current = screen;
   selectedSlideIdRef.current = selectedSlideId;
   playbackIndexRef.current = playbackIndex;
+  slideRepeatsRef.current = slideRepeats;
 
   const commitCloudSlides = useCallback(
     (updater: SlideItem[] | ((prev: SlideItem[]) => SlideItem[])) => {
@@ -139,6 +172,8 @@ export default function App() {
       payload:
         | { action: 'add'; slides: SlideItem[] }
         | { action: 'update'; slideId: string; title: string }
+        | { action: 'repeat'; slideId: string; repeatCount: number }
+        | { action: 'repeats_sync'; repeats: Record<string, number> }
         | { action: 'delete'; slideId: string }
         | { action: 'refresh' }
     ) => {
@@ -162,7 +197,12 @@ export default function App() {
       setActionNotice(res.errorMessage);
     } else {
       setActionNotice('');
-      commitCloudSlides(res.slides);
+      const merged = res.slides.map((s) =>
+        s.repeatCount === undefined && slideRepeatsRef.current[s.id]
+          ? { ...s, repeatCount: slideRepeatsRef.current[s.id] }
+          : s
+      );
+      commitCloudSlides(merged);
     }
   }, [commitCloudSlides]);
 
@@ -217,6 +257,8 @@ export default function App() {
         const msg = payload as
           | { action: 'add'; slides: SlideItem[] }
           | { action: 'update'; slideId: string; title: string }
+          | { action: 'repeat'; slideId: string; repeatCount: number }
+          | { action: 'repeats_sync'; repeats: Record<string, number> }
           | { action: 'delete'; slideId: string }
           | { action: 'refresh' };
 
@@ -232,6 +274,31 @@ export default function App() {
               s.id === msg.slideId ? { ...s, title: msg.title, cardTitle: msg.title } : s
             )
           );
+        } else if (msg.action === 'repeat' && msg.slideId) {
+          const clamped = clampRepeatCount(msg.repeatCount);
+          setSlideRepeats((prev) => {
+            const next = { ...prev };
+            if (clamped <= 1) delete next[msg.slideId];
+            else next[msg.slideId] = clamped;
+            saveSlideRepeats(next);
+            return next;
+          });
+          commitCloudSlides((prev) =>
+            prev.map((s) =>
+              s.id === msg.slideId ? { ...s, repeatCount: clamped } : s
+            )
+          );
+        } else if (msg.action === 'repeats_sync' && msg.repeats && typeof msg.repeats === 'object') {
+          const clean: Record<string, number> = {};
+          for (const [id, val] of Object.entries(msg.repeats)) {
+            const c = clampRepeatCount(val);
+            if (c > 1) clean[id] = c;
+          }
+          setSlideRepeats((prev) => {
+            const merged = { ...prev, ...clean };
+            saveSlideRepeats(merged);
+            return merged;
+          });
         } else if (msg.action === 'delete' && msg.slideId) {
           commitCloudSlides((prev) => prev.filter((s) => s.id !== msg.slideId));
         } else if (msg.action === 'refresh') {
@@ -273,6 +340,15 @@ export default function App() {
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
           refreshCloudSlides();
+          if (Object.keys(slideRepeatsRef.current).length > 0) {
+            channel
+              .send({
+                type: 'broadcast',
+                event: 'slides_sync',
+                payload: { action: 'repeats_sync', repeats: slideRepeatsRef.current },
+              })
+              .catch(() => {});
+          }
         }
       });
 
@@ -313,8 +389,11 @@ export default function App() {
 
   const allSlides = useMemo(() => {
     const builtIns = SLIDES.filter((s) => !hiddenBuiltInSet.has(s.id));
-    return [...cloudSlides, ...localSlides, ...builtIns];
-  }, [cloudSlides, localSlides, hiddenBuiltInSet]);
+    return [...cloudSlides, ...localSlides, ...builtIns].map((slide) => ({
+      ...slide,
+      repeatCount: clampRepeatCount(slide.repeatCount ?? slideRepeats[slide.id] ?? 1),
+    }));
+  }, [cloudSlides, localSlides, hiddenBuiltInSet, slideRepeats]);
 
   const activePlaylist = useMemo(() => {
     if (activeFilter === 'all') return allSlides;
@@ -394,6 +473,18 @@ export default function App() {
       }
 
       if (createdSlides.length > 0) {
+        const repeatAdditions: Record<string, number> = {};
+        createdSlides.forEach((s) => {
+          const r = clampRepeatCount(s.repeatCount);
+          if (r > 1) repeatAdditions[s.id] = r;
+        });
+        if (Object.keys(repeatAdditions).length > 0) {
+          setSlideRepeats((prev) => {
+            const next = { ...prev, ...repeatAdditions };
+            saveSlideRepeats(next);
+            return next;
+          });
+        }
         commitCloudSlides((prev) => [...createdSlides, ...prev]);
         setSelectedSlideId(createdSlides[0].id);
         setNeedsTableSetup(false);
@@ -514,6 +605,42 @@ export default function App() {
     [allSlides, commitCloudSlides, broadcastSlidesSync]
   );
 
+  const handleUpdateSlideRepeatCount = useCallback(
+    async (slideId: string, repeatCount: number) => {
+      setActionNotice('');
+      const clamped = clampRepeatCount(repeatCount);
+      const target = allSlides.find((s) => s.id === slideId);
+      if (!target) return;
+
+      setSlideRepeats((prev) => {
+        const next = { ...prev };
+        if (clamped <= 1) delete next[slideId];
+        else next[slideId] = clamped;
+        saveSlideRepeats(next);
+        return next;
+      });
+
+      if (target.source === 'cloud') {
+        commitCloudSlides((prev) =>
+          prev.map((s) => (s.id === slideId ? { ...s, repeatCount: clamped } : s))
+        );
+        broadcastSlidesSync({ action: 'repeat', slideId, repeatCount: clamped });
+        try {
+          await updateSupabaseSlideRepeatCount(slideId, clamped);
+        } catch (err) {
+          setActionNotice(
+            err instanceof Error ? err.message : 'Failed to update repeat count.'
+          );
+        }
+      } else {
+        const updated = { ...target, repeatCount: clamped };
+        setLocalSlides((prev) => prev.map((s) => (s.id === slideId ? updated : s)));
+        await saveCustomSlide(updated);
+      }
+    },
+    [allSlides, commitCloudSlides, broadcastSlidesSync]
+  );
+
   const handleStartSlideshow = useCallback(
     (startSlideId?: string) => {
       if (!startSlideId && settings.shuffleOrder && activePlaylist.length > 1) {
@@ -598,6 +725,7 @@ export default function App() {
       onUpdateSettings={handleUpdateSettings}
       onOpenSettings={() => setScreen('settings')}
       onUpdateSlideTitle={handleUpdateSlideTitle}
+      onUpdateSlideRepeatCount={handleUpdateSlideRepeatCount}
       onStartSlideshow={handleStartSlideshow}
       onAddSlides={handleAddSlides}
       onRemoveSlide={handleRemoveSlide}

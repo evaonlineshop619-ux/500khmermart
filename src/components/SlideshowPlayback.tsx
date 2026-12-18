@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  createShuffledDeck,
+  buildRoundDeck,
+  clampRepeatCount,
   isVideoSrc,
   SlideIntervalSeconds,
   SlideItem,
@@ -65,17 +66,26 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
   const [slideDirection, setSlideDirection] = useState<'next' | 'prev'>('next');
   const [prevSlide, setPrevSlide] = useState<SlideItem | null>(null);
 
-  const [shuffleDeck, setShuffleDeck] = useState<number[]>(() =>
-    createShuffledDeck(slides.length, safeIndex)
+  const [playbackDeck, setPlaybackDeck] = useState<number[]>(() =>
+    buildRoundDeck(slides, settings.shuffleOrder, safeIndex)
   );
   const [deckPos, setDeckPos] = useState<number>(0);
   const seenSlideIdsRef = useRef<Set<string>>(new Set(slides.map((s) => s.id)));
+  const prevDeckKeyRef = useRef<string>(
+    slides.map((s) => `${s.id}:${clampRepeatCount(s.repeatCount)}`).join('|')
+  );
   const prevShuffleOrderRef = useRef<boolean>(settings.shuffleOrder);
 
   useEffect(() => {
     const prevSeen = seenSlideIdsRef.current;
     const shuffleChanged = prevShuffleOrderRef.current !== settings.shuffleOrder;
     prevShuffleOrderRef.current = settings.shuffleOrder;
+
+    const nextDeckKey = slides
+      .map((s) => `${s.id}:${clampRepeatCount(s.repeatCount)}`)
+      .join('|');
+    const deckKeyChanged = prevDeckKeyRef.current !== nextDeckKey;
+    prevDeckKeyRef.current = nextDeckKey;
 
     const newlyAddedIndices: number[] = [];
     if (prevSeen.size > 0) {
@@ -86,35 +96,31 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
       });
     }
 
-    const sameSlideIds =
-      prevSeen.size === slides.length && slides.every((slide) => prevSeen.has(slide.id));
-
     seenSlideIdsRef.current = new Set(slides.map((s) => s.id));
 
-    if (!shuffleChanged && sameSlideIds && shuffleDeck.length === slides.length) {
+    if (!shuffleChanged && !deckKeyChanged && playbackDeck.length > 0) {
       return;
     }
 
-    if (settings.shuffleOrder && newlyAddedIndices.length > 0 && slides.length > 1) {
+    if (newlyAddedIndices.length > 0 && slides.length > 1) {
+      const baseDeck = buildRoundDeck(slides, settings.shuffleOrder, safeIndex);
       const newlyAddedSet = new Set(newlyAddedIndices);
-      const remaining: number[] = [];
-      for (let i = 0; i < slides.length; i += 1) {
-        if (i !== safeIndex && !newlyAddedSet.has(i)) {
-          remaining.push(i);
-        }
-      }
-      for (let i = remaining.length - 1; i > 0; i -= 1) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [remaining[i], remaining[j]] = [remaining[j], remaining[i]];
-      }
-      setShuffleDeck([safeIndex, ...newlyAddedIndices, ...remaining]);
+      const withoutLeadingNew = baseDeck.filter((idx, pos) => pos === 0 || !newlyAddedSet.has(idx));
+      const newSlots: number[] = [];
+      newlyAddedIndices.forEach((idx) => {
+        newSlots.push(idx);
+      });
+      // Place newly arrived slides right after the current active slide, then keep the rest of the weighted round
+      const head = withoutLeadingNew[0] ?? safeIndex;
+      const tail = withoutLeadingNew.slice(1);
+      setPlaybackDeck([head, ...newSlots, ...tail]);
       setDeckPos(0);
       return;
     }
 
-    setShuffleDeck(createShuffledDeck(slides.length, safeIndex));
+    setPlaybackDeck(buildRoundDeck(slides, settings.shuffleOrder, safeIndex));
     setDeckPos(0);
-    // Re-seed deck when slide list membership or shuffle mode changes
+    // Re-seed deck when slide membership, repeat counts, or shuffle mode changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slides, settings.shuffleOrder]);
 
@@ -122,10 +128,13 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
   useEffect(() => {
     if (slides.length <= 1) return;
     const nextIdx =
-      settings.shuffleOrder && shuffleDeck.length > 0
-        ? shuffleDeck[(deckPos + 1) % shuffleDeck.length]
+      playbackDeck.length > 0
+        ? playbackDeck[(deckPos + 1) % playbackDeck.length]
         : (safeIndex + 1) % slides.length;
-    const prevIdx = (safeIndex - 1 + slides.length) % slides.length;
+    const prevIdx =
+      playbackDeck.length > 0
+        ? playbackDeck[(deckPos - 1 + playbackDeck.length) % playbackDeck.length]
+        : (safeIndex - 1 + slides.length) % slides.length;
 
     [nextIdx, prevIdx].forEach((idx) => {
       const targetSlide = slides[idx];
@@ -134,7 +143,7 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
         img.src = targetSlide.src;
       }
     });
-  }, [safeIndex, slides, settings.shuffleOrder, shuffleDeck, deckPos]);
+  }, [safeIndex, slides, playbackDeck, deckPos]);
 
   const idleTimerRef = useRef<number | null>(null);
   const transitionTimerRef = useRef<number | null>(null);
@@ -211,24 +220,27 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
   const goNext = useCallback(() => {
     if (slides.length === 0) return;
 
-    if (settings.shuffleOrder && slides.length > 1) {
+    if (slides.length > 1 && playbackDeck.length > 0) {
       const nextPos = deckPos + 1;
-      if (nextPos >= shuffleDeck.length) {
+      if (nextPos >= playbackDeck.length) {
         if (!settings.continuousLoop) {
           setIsPaused(true);
           return;
         }
-        const freshDeck = createShuffledDeck(slides.length);
+        const freshDeck = buildRoundDeck(slides, settings.shuffleOrder);
         if (freshDeck.length > 1 && freshDeck[0] === safeIndex) {
-          [freshDeck[0], freshDeck[1]] = [freshDeck[1], freshDeck[0]];
+          const swapIdx = freshDeck.findIndex((val) => val !== safeIndex);
+          if (swapIdx > 0) {
+            [freshDeck[0], freshDeck[swapIdx]] = [freshDeck[swapIdx], freshDeck[0]];
+          }
         }
-        setShuffleDeck(freshDeck);
+        setPlaybackDeck(freshDeck);
         setDeckPos(0);
         triggerSlideTransition(freshDeck[0], 'next');
         return;
       }
       setDeckPos(nextPos);
-      triggerSlideTransition(shuffleDeck[nextPos], 'next');
+      triggerSlideTransition(playbackDeck[nextPos], 'next');
       return;
     }
 
@@ -238,25 +250,25 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
     }
     triggerSlideTransition(safeIndex + 1, 'next');
   }, [
-    slides.length,
+    slides,
     settings.shuffleOrder,
     settings.continuousLoop,
     deckPos,
-    shuffleDeck,
+    playbackDeck,
     safeIndex,
     triggerSlideTransition,
   ]);
 
   const goPrev = useCallback(() => {
     if (slides.length === 0) return;
-    if (settings.shuffleOrder && shuffleDeck.length > 1) {
-      const prevPos = (deckPos - 1 + shuffleDeck.length) % shuffleDeck.length;
+    if (slides.length > 1 && playbackDeck.length > 0) {
+      const prevPos = (deckPos - 1 + playbackDeck.length) % playbackDeck.length;
       setDeckPos(prevPos);
-      triggerSlideTransition(shuffleDeck[prevPos], 'prev');
+      triggerSlideTransition(playbackDeck[prevPos], 'prev');
       return;
     }
     triggerSlideTransition(safeIndex - 1, 'prev');
-  }, [slides.length, settings.shuffleOrder, shuffleDeck, deckPos, safeIndex, triggerSlideTransition]);
+  }, [slides.length, playbackDeck, deckPos, safeIndex, triggerSlideTransition]);
 
   const isActiveVideo = isVideoSrc(activeSlide?.src, activeSlide?.mediaType);
 
@@ -342,9 +354,12 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
 
   const fitClass = settings.fitPhoto ? 'object-contain' : 'object-cover';
   const showDockNav = !isNativeFullscreen && (!settings.autoHideControls || isPaused);
-  const progressPercent = settings.shuffleOrder
-    ? ((deckPos + 1) / slides.length) * 100
-    : ((safeIndex + 1) / slides.length) * 100;
+  const progressPercent =
+    playbackDeck.length > 0
+      ? ((deckPos + 1) / playbackDeck.length) * 100
+      : slides.length > 0
+      ? ((safeIndex + 1) / slides.length) * 100
+      : 100;
 
   return (
     <main
@@ -454,38 +469,8 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
         </div>
       </header>
 
-      {/* Bottom Safe-Zone: Compact Caption Plaque (Left) + Auto-Hiding TV Control Dock (Right) */}
-      <section className="relative z-20 w-full px-6 md:px-tv-safe pb-gutter-lg flex flex-col lg:flex-row lg:items-end justify-between gap-gutter-lg shrink-0">
-        {/* Compact Museum Plaque for Photo Title */}
-        <div
-          className={`flex items-center gap-3.5 px-4 py-3 rounded-sm border max-w-xl transition-opacity duration-osd-reveal ease-osd-reveal ${
-            settings.plaqueTheme === 'yellow'
-              ? 'bg-[#FEAE01] border-[#032A7A]/25'
-              : settings.plaqueTheme === 'dark'
-              ? 'bg-dark-surface-container/95 border-dark-outline-variant'
-              : settings.plaqueTheme === 'light'
-              ? 'bg-white border-black/15'
-              : 'bg-[#032A7A] border-[#FEAE01]/50'
-          } ${isPure ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}
-        >
-          <img
-            src="/assets/aistudio/500_854a9d28.png"
-            alt="៥០០៛ ខ្មែរ Mart logo"
-            className="w-14 h-14 object-contain rounded-xs shrink-0"
-          />
-          <h1
-            className={`font-khmer font-bold text-headline-md text-balance ${
-              settings.plaqueTheme === 'yellow' || settings.plaqueTheme === 'light'
-                ? 'text-[#032A7A]'
-                : settings.plaqueTheme === 'dark'
-                ? 'text-dark-on-surface'
-                : 'text-[#FEAE01]'
-            }`}
-          >
-            {activeSlide.title}
-          </h1>
-        </div>
-
+      {/* Bottom Safe-Zone: Auto-Hiding TV Control Dock (Right) */}
+      <section className="relative z-20 w-full px-6 md:px-tv-safe pb-gutter-lg flex flex-col lg:flex-row lg:items-end justify-end gap-gutter-lg shrink-0">
         {/* Auto-Hiding Compact Floating TV Control Dock */}
         <nav
           aria-label="Slideshow playback controls"

@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import {
+  clampRepeatCount,
   CollectionCategory,
   createShuffledDeck,
   isVideoSrc,
+  MAX_REPEAT_PER_ROUND,
   SLIDE_CONSTRAINTS,
   SlideItem,
   SlideshowSettings,
@@ -37,6 +39,7 @@ interface AlbumBrowserProps {
   onOpenSettings: () => void;
   onStartSlideshow: (startSlideId?: string) => void;
   onUpdateSlideTitle: (slideId: string, newTitle: string) => void | Promise<void>;
+  onUpdateSlideRepeatCount: (slideId: string, repeatCount: number) => void | Promise<void>;
   onAddSlides: (inputs: Omit<CreateSupabaseSlideInput, 'ownerId'>[]) => Promise<void>;
   onRemoveSlide: (slideId: string) => void | Promise<void>;
 }
@@ -53,6 +56,7 @@ const SUPABASE_SETUP_SQL = `create table if not exists public.slides (
   storage_path text,
   visibility text not null default 'public',
   owner_id uuid references auth.users(id),
+  repeat_count integer not null default 1,
   created_at timestamptz not null default now()
 );
 
@@ -64,6 +68,7 @@ alter table public.slides add column if not exists collection_label text not nul
 alter table public.slides add column if not exists storage_path text;
 alter table public.slides add column if not exists visibility text not null default 'public';
 alter table public.slides add column if not exists owner_id uuid references auth.users(id);
+alter table public.slides add column if not exists repeat_count integer not null default 1;
 alter table public.slides add column if not exists created_at timestamptz not null default now();
 
 grant usage on schema public to anon, authenticated;
@@ -144,6 +149,7 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
   onOpenSettings,
   onStartSlideshow,
   onUpdateSlideTitle,
+  onUpdateSlideRepeatCount,
   onAddSlides,
   onRemoveSlide,
 }) => {
@@ -151,6 +157,11 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
     if (activeFilter === 'all') return slides;
     return slides.filter((s) => s.category === activeFilter);
   }, [slides, activeFilter]);
+
+  const totalRoundSlots = useMemo(
+    () => filteredSlides.reduce((sum, s) => sum + clampRepeatCount(s.repeatCount), 0),
+    [filteredSlides]
+  );
 
   const featuredSlide = useMemo(() => {
     const found = filteredSlides.find((s) => s.id === selectedSlideId);
@@ -163,15 +174,17 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
   const [isPreviewTransitioning, setIsPreviewTransitioning] = useState(false);
   const previewTransitionTimerRef = useRef<number | null>(null);
 
-  // Edit Title Modal State
+  // Edit Title & Repeat Modal State
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editingSlide, setEditingSlide] = useState<SlideItem | null>(null);
   const [editTitleInput, setEditTitleInput] = useState('');
+  const [editRepeatInput, setEditRepeatInput] = useState<number>(1);
   const [isSavingTitle, setIsSavingTitle] = useState(false);
 
   const openEditModal = (slide: SlideItem) => {
     setEditingSlide(slide);
     setEditTitleInput(slide.title);
+    setEditRepeatInput(clampRepeatCount(slide.repeatCount));
     setIsEditModalOpen(true);
   };
 
@@ -180,7 +193,12 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
     if (!editingSlide) return;
     setIsSavingTitle(true);
     try {
-      await onUpdateSlideTitle(editingSlide.id, editTitleInput);
+      if (editTitleInput.trim() !== editingSlide.title) {
+        await onUpdateSlideTitle(editingSlide.id, editTitleInput);
+      }
+      if (editRepeatInput !== clampRepeatCount(editingSlide.repeatCount)) {
+        await onUpdateSlideRepeatCount(editingSlide.id, editRepeatInput);
+      }
       setIsEditModalOpen(false);
       setEditingSlide(null);
     } finally {
@@ -192,6 +210,7 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [uploadTitle, setUploadTitle] = useState('');
   const [uploadUrl, setUploadUrl] = useState('');
+  const [uploadRepeatCount, setUploadRepeatCount] = useState<number>(1);
   const [stagedFiles, setStagedFiles] = useState<
     { name: string; file: File; previewUrl: string }[]
   >([]);
@@ -375,6 +394,7 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
   const openAddModal = () => {
     setUploadTitle('');
     setUploadUrl('');
+    setUploadRepeatCount(1);
     setStagedFiles([]);
     setUploadError('');
     setIsAddModalOpen(true);
@@ -425,6 +445,7 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
             file: item.file,
             title: rawTitle.slice(0, SLIDE_CONSTRAINTS.TITLE_MAX),
             location: 'Published Album',
+            repeatCount: uploadRepeatCount,
           };
         });
         await onAddSlides(inputs);
@@ -451,6 +472,7 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
           url: trimmedUrl,
           title: finalTitle,
           location: 'Published Album',
+          repeatCount: uploadRepeatCount,
         },
       ]);
       setIsAddModalOpen(false);
@@ -773,7 +795,8 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                   ·
                 </span>
                 <span className="font-mono text-mono-md text-dark-on-surface-variant tabular-nums">
-                  {filteredSlides.length} {filteredSlides.length === 1 ? 'Slide' : 'Slides'} ·{' '}
+                  {filteredSlides.length} {filteredSlides.length === 1 ? 'Slide' : 'Slides'}
+                  {totalRoundSlots > filteredSlides.length ? ` (${totalRoundSlots} ដង/ជុំ)` : ''} ·{' '}
                   {settings.intervalSeconds}s {settings.transitionStyle}
                 </span>
               </div>
@@ -784,6 +807,36 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                 {featuredSlide.collectionLabel} · {featuredSlide.location} — calibrated 16:9 playback
                 ready for continuous lobby display.
               </p>
+
+              {/* Per-slide Round Frequency Selector */}
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <span className="font-khmer text-xs font-medium text-dark-on-surface-variant">
+                  លោតក្នុង ១ ជុំ (Repeat):
+                </span>
+                {[1, 2, 3, 4, 5].map((count) => {
+                  const active = clampRepeatCount(featuredSlide.repeatCount) === count;
+                  return (
+                    <button
+                      key={count}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => onUpdateSlideRepeatCount(featuredSlide.id, count)}
+                      className={`px-2.5 py-1 rounded-full font-mono text-xs tabular-nums transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#FEAE01] text-[#032A7A] font-bold border border-[#FEAE01]'
+                          : 'bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant hover:border-dark-primary'
+                      }`}
+                    >
+                      {count}×
+                    </button>
+                  );
+                })}
+                {clampRepeatCount(featuredSlide.repeatCount) > 5 && (
+                  <span className="px-2.5 py-1 rounded-full font-mono text-xs tabular-nums bg-[#FEAE01] text-[#032A7A] font-bold">
+                    {clampRepeatCount(featuredSlide.repeatCount)}×
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="flex flex-col items-start md:items-end gap-gutter-sm shrink-0">
@@ -825,10 +878,10 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
         </section>
       )}
 
-      {/* 3-Column 16:9 Slide Grid */}
+      {/* Compact Multi-Column 16:9 Slide Thumbnail Grid */}
       <section
         aria-label="16:9 slides"
-        className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-gutter-lg items-stretch"
+        className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 items-stretch"
       >
         {filteredSlides.length === 0 ? (
           <div className="col-span-full rounded-sm bg-dark-surface-container-low border border-dark-outline-variant p-10 flex flex-col items-center justify-center gap-gutter-md text-center">
@@ -860,45 +913,70 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
         ) : (
           filteredSlides.map((slide) => {
             const isFocused = slide.id === featuredSlide?.id;
+            const repeatCount = clampRepeatCount(slide.repeatCount);
+            const nextCycleRepeat = repeatCount >= 5 ? 1 : repeatCount + 1;
             return (
               <div
                 key={slide.id}
-                onMouseEnter={() => onSelectSlide(slide.id)}
-                className={`group relative flex flex-col rounded-sm bg-dark-surface-container overflow-hidden transition-colors duration-focus-snap ease-focus-snap ${
+                className={`group relative flex flex-col rounded-sm bg-dark-surface-container overflow-hidden transition-colors duration-focus-snap ease-focus-snap [content-visibility:auto] [contain-intrinsic-size:220px_175px] ${
                   isFocused
                     ? 'border-2 border-dark-primary'
                     : 'border border-dark-outline-variant hover:border-dark-primary'
                 }`}
               >
-                <button
-                  type="button"
-                  onFocus={() => onSelectSlide(slide.id)}
-                  onClick={() => {
-                    onSelectSlide(slide.id);
-                    onStartSlideshow(slide.id);
-                  }}
-                  aria-label={`Play ${slide.cardTitle}`}
-                  className="text-left flex flex-col w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary cursor-pointer"
-                >
-                  <div className="aspect-video w-full bg-dark-surface-container-high overflow-hidden relative">
-                    <SlideImage
-                      src={slide.src}
-                      mediaType={slide.mediaType}
-                      alt={slide.title}
-                      title={slide.cardTitle}
-                      location={slide.cardLocation}
-                      className="w-full h-full object-contain transition-transform duration-osd-reveal group-hover:scale-[1.02]"
-                    />
-                    {isVideoSrc(slide.src, slide.mediaType) && (
-                      <span className="absolute top-2 left-2 z-10 flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/75 text-[#FEAE01] font-mono text-xs border border-[#FEAE01]/40 backdrop-blur-xs">
-                        <span className="material-symbols-outlined text-xs" aria-hidden="true">videocam</span>
-                        <span>VIDEO</span>
-                      </span>
-                    )}
-                  </div>
-                </button>
+                <div className="relative w-full">
+                  <button
+                    type="button"
+                    onFocus={() => onSelectSlide(slide.id)}
+                    onClick={() => {
+                      onSelectSlide(slide.id);
+                      onStartSlideshow(slide.id);
+                    }}
+                    aria-label={`Play ${slide.cardTitle}`}
+                    className="text-left flex flex-col w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary cursor-pointer"
+                  >
+                    <div className="aspect-video w-full bg-dark-surface-container-high overflow-hidden relative">
+                      <SlideImage
+                        src={slide.src}
+                        mediaType={slide.mediaType}
+                        alt={slide.title}
+                        title={slide.cardTitle}
+                        location={slide.cardLocation}
+                        thumbnailMode
+                        className="w-full h-full object-contain"
+                      />
+                      {isVideoSrc(slide.src, slide.mediaType) && (
+                        <span className="absolute top-1.5 left-1.5 z-10 flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-black/75 text-[#FEAE01] font-mono text-[10px] border border-[#FEAE01]/40">
+                          <span className="material-symbols-outlined text-xs" aria-hidden="true">videocam</span>
+                          <span>VIDEO</span>
+                        </span>
+                      )}
+                    </div>
+                  </button>
 
-                <div className="p-4 flex items-center justify-between gap-2 w-full">
+                  <button
+                    type="button"
+                    aria-label={`Repeat ${repeatCount} times per round for ${slide.cardTitle}`}
+                    title={`ចុចដើម្បីកំណត់ចំនួនដងលោតក្នុង ១ ជុំ (បច្ចុប្បន្ន ${repeatCount}×)`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectSlide(slide.id);
+                      onUpdateSlideRepeatCount(slide.id, nextCycleRepeat);
+                    }}
+                    className={`absolute top-1.5 right-1.5 z-10 inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full font-mono text-[11px] tabular-nums border transition-colors cursor-pointer ${
+                      repeatCount > 1
+                        ? 'bg-[#FEAE01] text-[#032A7A] border-[#032A7A]/30 font-bold shadow-md'
+                        : 'bg-black/65 text-white/85 border-white/20 hover:border-[#FEAE01] hover:text-[#FEAE01]'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
+                      repeat
+                    </span>
+                    <span>{repeatCount}×</span>
+                  </button>
+                </div>
+
+                <div className="p-2.5 flex items-center justify-between gap-1.5 w-full">
                   <button
                     type="button"
                     onClick={() => {
@@ -907,15 +985,15 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                     }}
                     className="flex flex-col gap-0.5 min-w-0 text-left flex-1 cursor-pointer focus-visible:outline-none"
                   >
-                    <h3 className="font-title text-title-md text-dark-on-surface truncate">
+                    <h3 className="font-title text-xs font-medium text-dark-on-surface truncate">
                       {slide.cardTitle}
                     </h3>
-                    <p className="font-body text-body-md text-dark-on-surface-variant truncate">
-                      {slide.cardLocation} · 16:9
+                    <p className="font-body text-[11px] text-dark-on-surface-variant truncate">
+                      {slide.cardLocation}
                     </p>
                   </button>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
                       aria-label={`Play ${slide.cardTitle}`}
@@ -923,11 +1001,11 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                         onSelectSlide(slide.id);
                         onStartSlideshow(slide.id);
                       }}
-                      className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer hover:bg-dark-surface-container-high ${
+                      className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer hover:bg-dark-surface-container-high ${
                         isFocused ? 'text-dark-primary' : 'text-dark-secondary'
                       }`}
                     >
-                      <span className="material-symbols-outlined" aria-hidden="true">
+                      <span className="material-symbols-outlined text-base" aria-hidden="true">
                         play_circle
                       </span>
                     </button>
@@ -939,9 +1017,9 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                         e.stopPropagation();
                         openEditModal(slide);
                       }}
-                      className="w-9 h-9 rounded-full bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-primary hover:border-dark-primary flex items-center justify-center transition-colors duration-focus-snap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary"
+                      className="w-7 h-7 rounded-full bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-primary hover:border-dark-primary flex items-center justify-center transition-colors duration-focus-snap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary"
                     >
-                      <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                      <span className="material-symbols-outlined text-sm" aria-hidden="true">
                         edit
                       </span>
                     </button>
@@ -953,9 +1031,9 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                         e.stopPropagation();
                         onRemoveSlide(slide.id);
                       }}
-                      className="w-9 h-9 rounded-full bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-error hover:border-dark-error flex items-center justify-center transition-colors duration-focus-snap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-error"
+                      className="w-7 h-7 rounded-full bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-error hover:border-dark-error flex items-center justify-center transition-colors duration-focus-snap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-error"
                     >
-                      <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                      <span className="material-symbols-outlined text-sm" aria-hidden="true">
                         delete
                       </span>
                     </button>
@@ -1135,6 +1213,32 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                 </label>
               </div>
 
+              {/* Repeat Count Per Round */}
+              <div className="flex flex-col gap-2">
+                <span className="font-khmer text-xs text-dark-on-surface-variant">
+                  ចំនួនដងលោតក្នុង ១ ជុំ (Repeat per Round)
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {[1, 2, 3, 4, 5].map((count) => {
+                    const active = uploadRepeatCount === count;
+                    return (
+                      <button
+                        key={count}
+                        type="button"
+                        onClick={() => setUploadRepeatCount(count)}
+                        className={`px-3 py-1.5 rounded-full font-mono text-xs tabular-nums transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#FEAE01] text-[#032A7A] font-bold border border-[#FEAE01]'
+                            : 'bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant hover:border-dark-primary'
+                        }`}
+                      >
+                        {count}×
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {uploadError && (
                 <p className="font-body text-body-md text-dark-error" role="alert">
                   {uploadError}
@@ -1310,6 +1414,54 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                 />
               </label>
 
+              <div className="flex flex-col gap-2">
+                <span className="font-khmer text-xs text-dark-on-surface-variant">
+                  ចំនួនដងលោតក្នុង ១ ជុំ (Repeat per Round)
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {[1, 2, 3, 4, 5].map((count) => {
+                    const active = editRepeatInput === count;
+                    return (
+                      <button
+                        key={count}
+                        type="button"
+                        onClick={() => setEditRepeatInput(count)}
+                        className={`px-3 py-1.5 rounded-full font-mono text-xs tabular-nums transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#FEAE01] text-[#032A7A] font-bold border border-[#FEAE01]'
+                            : 'bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant hover:border-dark-primary'
+                        }`}
+                      >
+                        {count}×
+                      </button>
+                    );
+                  })}
+                  <div className="ml-auto inline-flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      aria-label="Decrease repeat count"
+                      onClick={() => setEditRepeatInput((v) => Math.max(1, v - 1))}
+                      className="w-8 h-8 rounded-full bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface hover:border-dark-primary flex items-center justify-center cursor-pointer"
+                    >
+                      -
+                    </button>
+                    <span className="w-8 text-center font-mono text-sm font-bold text-[#FEAE01] tabular-nums">
+                      {editRepeatInput}×
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Increase repeat count"
+                      onClick={() =>
+                        setEditRepeatInput((v) => Math.min(MAX_REPEAT_PER_ROUND, v + 1))
+                      }
+                      className="w-8 h-8 rounded-full bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface hover:border-dark-primary flex items-center justify-center cursor-pointer"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              </div>
+
               <div className="flex items-center justify-end gap-3 pt-2">
                 <button
                   type="button"
@@ -1323,7 +1475,7 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                   disabled={isSavingTitle}
                   className="px-6 py-2.5 rounded-full bg-dark-primary-container text-dark-on-primary-container font-label text-label-lg hover:bg-dark-primary hover:text-dark-on-primary transition-colors cursor-pointer disabled:opacity-60"
                 >
-                  {isSavingTitle ? 'Saving...' : 'Save Title'}
+                  {isSavingTitle ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
             </form>
