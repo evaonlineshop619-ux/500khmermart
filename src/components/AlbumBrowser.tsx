@@ -174,6 +174,24 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
   const [isPreviewTransitioning, setIsPreviewTransitioning] = useState(false);
   const previewTransitionTimerRef = useRef<number | null>(null);
 
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
+    try {
+      const saved = window.localStorage.getItem('atelier_frame_album_view_mode_v2');
+      return saved === 'grid' ? 'grid' : 'list';
+    } catch {
+      return 'list';
+    }
+  });
+
+  const handleViewModeChange = (mode: 'grid' | 'list') => {
+    setViewMode(mode);
+    try {
+      window.localStorage.setItem('atelier_frame_album_view_mode_v2', mode);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
   // Edit Title & Repeat Modal State
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editingSlide, setEditingSlide] = useState<SlideItem | null>(null);
@@ -878,13 +896,52 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
         </section>
       )}
 
-      {/* Compact Multi-Column 16:9 Slide Thumbnail Grid */}
-      <section
-        aria-label="16:9 slides"
-        className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 items-stretch"
-      >
+      {/* Slide Library: Switch between Image Grid and List View */}
+      <section aria-label="16:9 slides" className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-mono text-xs text-dark-on-surface-variant tabular-nums">
+            {filteredSlides.length} {filteredSlides.length === 1 ? 'Item' : 'Items'}
+          </span>
+          <div
+            role="group"
+            aria-label="Slide view mode"
+            className="inline-flex items-center p-0.5 rounded-full bg-dark-surface-container border border-dark-outline-variant"
+          >
+            <button
+              type="button"
+              aria-pressed={viewMode === 'grid'}
+              onClick={() => handleViewModeChange('grid')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full font-label text-xs transition-colors cursor-pointer whitespace-nowrap ${
+                viewMode === 'grid'
+                  ? 'bg-dark-primary-container text-dark-on-primary-container font-medium'
+                  : 'text-dark-on-surface-variant hover:text-dark-on-surface'
+              }`}
+            >
+              <span className="material-symbols-outlined text-sm" aria-hidden="true">
+                grid_view
+              </span>
+              <span>Images</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewMode === 'list'}
+              onClick={() => handleViewModeChange('list')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full font-label text-xs transition-colors cursor-pointer whitespace-nowrap ${
+                viewMode === 'list'
+                  ? 'bg-dark-primary-container text-dark-on-primary-container font-medium'
+                  : 'text-dark-on-surface-variant hover:text-dark-on-surface'
+              }`}
+            >
+              <span className="material-symbols-outlined text-sm" aria-hidden="true">
+                view_list
+              </span>
+              <span>List</span>
+            </button>
+          </div>
+        </div>
+
         {filteredSlides.length === 0 ? (
-          <div className="col-span-full rounded-sm bg-dark-surface-container-low border border-dark-outline-variant p-10 flex flex-col items-center justify-center gap-gutter-md text-center">
+          <div className="rounded-sm bg-dark-surface-container-low border border-dark-outline-variant p-10 flex flex-col items-center justify-center gap-gutter-md text-center">
             <span
               className="material-symbols-outlined text-headline-lg text-dark-secondary"
               aria-hidden="true"
@@ -910,21 +967,22 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
               <span>Add Photos & Videos</span>
             </button>
           </div>
-        ) : (
-          filteredSlides.map((slide) => {
-            const isFocused = slide.id === featuredSlide?.id;
-            const repeatCount = clampRepeatCount(slide.repeatCount);
-            const nextCycleRepeat = repeatCount >= 5 ? 1 : repeatCount + 1;
-            return (
-              <div
-                key={slide.id}
-                className={`group relative flex flex-col rounded-sm bg-dark-surface-container overflow-hidden transition-colors duration-focus-snap ease-focus-snap [content-visibility:auto] [contain-intrinsic-size:220px_175px] ${
-                  isFocused
-                    ? 'border-2 border-dark-primary'
-                    : 'border border-dark-outline-variant hover:border-dark-primary'
-                }`}
-              >
-                <div className="relative w-full">
+        ) : viewMode === 'list' ? (
+          <div className="flex flex-col divide-y divide-dark-outline-variant rounded-sm bg-dark-surface-container border border-dark-outline-variant overflow-hidden">
+            {filteredSlides.map((slide, index) => {
+              const isFocused = slide.id === featuredSlide?.id;
+              const repeatCount = clampRepeatCount(slide.repeatCount);
+              const nextCycleRepeat = repeatCount >= 5 ? 1 : repeatCount + 1;
+              const isVideo = isVideoSrc(slide.src, slide.mediaType);
+              return (
+                <div
+                  key={slide.id}
+                  className={`flex items-center justify-between gap-2.5 px-3 py-2 transition-colors duration-focus-snap ease-focus-snap ${
+                    isFocused
+                      ? 'bg-dark-surface-container-high border-l-2 border-l-dark-primary'
+                      : 'hover:bg-dark-surface-container-high/60'
+                  }`}
+                >
                   <button
                     type="button"
                     onFocus={() => onSelectSlide(slide.id)}
@@ -932,68 +990,54 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                       onSelectSlide(slide.id);
                       onStartSlideshow(slide.id);
                     }}
-                    aria-label={`Play ${slide.cardTitle}`}
-                    className="text-left flex flex-col w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary cursor-pointer"
+                    className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer focus-visible:outline-none"
                   >
-                    <div className="aspect-video w-full bg-dark-surface-container-high overflow-hidden relative">
-                      <SlideImage
-                        src={slide.src}
-                        mediaType={slide.mediaType}
-                        alt={slide.title}
-                        title={slide.cardTitle}
-                        location={slide.cardLocation}
-                        thumbnailMode
-                        className="w-full h-full object-contain"
-                      />
-                      {isVideoSrc(slide.src, slide.mediaType) && (
-                        <span className="absolute top-1.5 left-1.5 z-10 flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-black/75 text-[#FEAE01] font-mono text-[10px] border border-[#FEAE01]/40">
-                          <span className="material-symbols-outlined text-xs" aria-hidden="true">videocam</span>
-                          <span>VIDEO</span>
-                        </span>
-                      )}
+                    <span className="w-6 shrink-0 font-mono text-[11px] text-dark-on-surface-variant tabular-nums">
+                      {pad2(index + 1)}
+                    </span>
+                    <span
+                      className={`w-7 h-7 rounded-sm shrink-0 flex items-center justify-center border ${
+                        isVideo
+                          ? 'bg-[#FEAE01]/15 border-[#FEAE01]/40 text-[#FEAE01]'
+                          : 'bg-dark-surface-container-highest border-dark-outline-variant text-dark-secondary'
+                      }`}
+                      aria-hidden="true"
+                    >
+                      <span className="material-symbols-outlined text-base">
+                        {isVideo ? 'videocam' : 'image'}
+                      </span>
+                    </span>
+                    <div className="flex flex-col min-w-0 flex-1">
+                      <h3 className="font-title text-xs sm:text-sm font-medium text-dark-on-surface truncate">
+                        {slide.cardTitle}
+                      </h3>
+                      <p className="font-body text-[11px] text-dark-on-surface-variant truncate">
+                        {isVideo ? 'VIDEO' : 'IMAGE'} · {slide.cardLocation}
+                      </p>
                     </div>
                   </button>
 
-                  <button
-                    type="button"
-                    aria-label={`Repeat ${repeatCount} times per round for ${slide.cardTitle}`}
-                    title={`ចុចដើម្បីកំណត់ចំនួនដងលោតក្នុង ១ ជុំ (បច្ចុប្បន្ន ${repeatCount}×)`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onSelectSlide(slide.id);
-                      onUpdateSlideRepeatCount(slide.id, nextCycleRepeat);
-                    }}
-                    className={`absolute top-1.5 right-1.5 z-10 inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full font-mono text-[11px] tabular-nums border transition-colors cursor-pointer ${
-                      repeatCount > 1
-                        ? 'bg-[#FEAE01] text-[#032A7A] border-[#032A7A]/30 font-bold shadow-md'
-                        : 'bg-black/65 text-white/85 border-white/20 hover:border-[#FEAE01] hover:text-[#FEAE01]'
-                    }`}
-                  >
-                    <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
-                      repeat
-                    </span>
-                    <span>{repeatCount}×</span>
-                  </button>
-                </div>
-
-                <div className="p-2.5 flex items-center justify-between gap-1.5 w-full">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onSelectSlide(slide.id);
-                      onStartSlideshow(slide.id);
-                    }}
-                    className="flex flex-col gap-0.5 min-w-0 text-left flex-1 cursor-pointer focus-visible:outline-none"
-                  >
-                    <h3 className="font-title text-xs font-medium text-dark-on-surface truncate">
-                      {slide.cardTitle}
-                    </h3>
-                    <p className="font-body text-[11px] text-dark-on-surface-variant truncate">
-                      {slide.cardLocation}
-                    </p>
-                  </button>
-
                   <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      aria-label={`Repeat ${repeatCount} times per round for ${slide.cardTitle}`}
+                      title={`ចុចដើម្បីកំណត់ចំនួនដងលោតក្នុង ១ ជុំ (បច្ចុប្បន្ន ${repeatCount}×)`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectSlide(slide.id);
+                        onUpdateSlideRepeatCount(slide.id, nextCycleRepeat);
+                      }}
+                      className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full font-mono text-[11px] tabular-nums border transition-colors cursor-pointer ${
+                        repeatCount > 1
+                          ? 'bg-[#FEAE01] text-[#032A7A] border-[#032A7A]/30 font-bold'
+                          : 'bg-dark-surface-container-high text-dark-on-surface-variant border-dark-outline-variant hover:border-[#FEAE01] hover:text-[#FEAE01]'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
+                        repeat
+                      </span>
+                      <span>{repeatCount}×</span>
+                    </button>
                     <button
                       type="button"
                       aria-label={`Play ${slide.cardTitle}`}
@@ -1001,7 +1045,7 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                         onSelectSlide(slide.id);
                         onStartSlideshow(slide.id);
                       }}
-                      className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer hover:bg-dark-surface-container-high ${
+                      className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer hover:bg-dark-surface-container-highest ${
                         isFocused ? 'text-dark-primary' : 'text-dark-secondary'
                       }`}
                     >
@@ -1039,9 +1083,143 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                     </button>
                   </div>
                 </div>
-              </div>
-            );
-          })
+              );
+            })}
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 items-stretch">
+            {filteredSlides.map((slide) => {
+              const isFocused = slide.id === featuredSlide?.id;
+              const repeatCount = clampRepeatCount(slide.repeatCount);
+              const nextCycleRepeat = repeatCount >= 5 ? 1 : repeatCount + 1;
+              return (
+                <div
+                  key={slide.id}
+                  className={`group relative flex flex-col rounded-sm bg-dark-surface-container overflow-hidden transition-colors duration-focus-snap ease-focus-snap [content-visibility:auto] [contain-intrinsic-size:220px_175px] ${
+                    isFocused
+                      ? 'border-2 border-dark-primary'
+                      : 'border border-dark-outline-variant hover:border-dark-primary'
+                  }`}
+                >
+                  <div className="relative w-full">
+                    <button
+                      type="button"
+                      onFocus={() => onSelectSlide(slide.id)}
+                      onClick={() => {
+                        onSelectSlide(slide.id);
+                        onStartSlideshow(slide.id);
+                      }}
+                      aria-label={`Play ${slide.cardTitle}`}
+                      className="text-left flex flex-col w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary cursor-pointer"
+                    >
+                      <div className="aspect-video w-full bg-dark-surface-container-high overflow-hidden relative">
+                        <SlideImage
+                          src={slide.src}
+                          mediaType={slide.mediaType}
+                          alt={slide.title}
+                          title={slide.cardTitle}
+                          location={slide.cardLocation}
+                          thumbnailMode
+                          className="w-full h-full object-contain"
+                        />
+                        {isVideoSrc(slide.src, slide.mediaType) && (
+                          <span className="absolute top-1.5 left-1.5 z-10 flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-black/75 text-[#FEAE01] font-mono text-[10px] border border-[#FEAE01]/40">
+                            <span className="material-symbols-outlined text-xs" aria-hidden="true">videocam</span>
+                            <span>VIDEO</span>
+                          </span>
+                        )}
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label={`Repeat ${repeatCount} times per round for ${slide.cardTitle}`}
+                      title={`ចុចដើម្បីកំណត់ចំនួនដងលោតក្នុង ១ ជុំ (បច្ចុប្បន្ន ${repeatCount}×)`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectSlide(slide.id);
+                        onUpdateSlideRepeatCount(slide.id, nextCycleRepeat);
+                      }}
+                      className={`absolute top-1.5 right-1.5 z-10 inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full font-mono text-[11px] tabular-nums border transition-colors cursor-pointer ${
+                        repeatCount > 1
+                          ? 'bg-[#FEAE01] text-[#032A7A] border-[#032A7A]/30 font-bold shadow-md'
+                          : 'bg-black/65 text-white/85 border-white/20 hover:border-[#FEAE01] hover:text-[#FEAE01]'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
+                        repeat
+                      </span>
+                      <span>{repeatCount}×</span>
+                    </button>
+                  </div>
+
+                  <div className="p-2.5 flex items-center justify-between gap-1.5 w-full">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectSlide(slide.id);
+                        onStartSlideshow(slide.id);
+                      }}
+                      className="flex flex-col gap-0.5 min-w-0 text-left flex-1 cursor-pointer focus-visible:outline-none"
+                    >
+                      <h3 className="font-title text-xs font-medium text-dark-on-surface truncate">
+                        {slide.cardTitle}
+                      </h3>
+                      <p className="font-body text-[11px] text-dark-on-surface-variant truncate">
+                        {slide.cardLocation}
+                      </p>
+                    </button>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        aria-label={`Play ${slide.cardTitle}`}
+                        onClick={() => {
+                          onSelectSlide(slide.id);
+                          onStartSlideshow(slide.id);
+                        }}
+                        className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer hover:bg-dark-surface-container-high ${
+                          isFocused ? 'text-dark-primary' : 'text-dark-secondary'
+                        }`}
+                      >
+                        <span className="material-symbols-outlined text-base" aria-hidden="true">
+                          play_circle
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Edit title for ${slide.cardTitle}`}
+                        title={`Edit title for ${slide.cardTitle}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openEditModal(slide);
+                        }}
+                        className="w-7 h-7 rounded-full bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-primary hover:border-dark-primary flex items-center justify-center transition-colors duration-focus-snap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary"
+                      >
+                        <span className="material-symbols-outlined text-sm" aria-hidden="true">
+                          edit
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete ${slide.cardTitle}`}
+                        title={`Delete ${slide.cardTitle}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onRemoveSlide(slide.id);
+                        }}
+                        className="w-7 h-7 rounded-full bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-error hover:border-dark-error flex items-center justify-center transition-colors duration-focus-snap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-error"
+                      >
+                        <span className="material-symbols-outlined text-sm" aria-hidden="true">
+                          delete
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         )}
       </section>
 
