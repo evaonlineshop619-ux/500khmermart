@@ -76,7 +76,7 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
   const musicVolume =
     typeof settings.backgroundMusicVolume === 'number'
       ? settings.backgroundMusicVolume
-      : 0.35;
+      : 0.7;
 
   useEffect(() => {
     setBackgroundMusicVolume(musicVolume);

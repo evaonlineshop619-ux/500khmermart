@@ -376,7 +376,7 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
                       value={Math.round(
                         (typeof settings.backgroundMusicVolume === 'number'
                           ? settings.backgroundMusicVolume
-                          : 0.35) * 100
+                          : 0.7) * 100
                       )}
                       aria-label="Jingle Bells volume"
                       onChange={(e) => {
@@ -390,7 +390,7 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
                       {Math.round(
                         (typeof settings.backgroundMusicVolume === 'number'
                           ? settings.backgroundMusicVolume
-                          : 0.35) * 100
+                          : 0.7) * 100
                       )}%
                     </span>
                   </label>
@@ -406,7 +406,7 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
                       const vol =
                         typeof settings.backgroundMusicVolume === 'number'
                           ? settings.backgroundMusicVolume
-                          : 0.35;
+                          : 0.7;
                       startJingleBellsMusic(vol);
                       setIsPreviewingMusic(true);
                     }

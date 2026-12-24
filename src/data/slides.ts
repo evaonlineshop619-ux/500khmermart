@@ -107,7 +107,7 @@ export const DEFAULT_SETTINGS: SlideshowSettings = {
   plaqueTheme: 'navy',
   soundIntervalMinutes: 10,
   backgroundMusicEnabled: true,
-  backgroundMusicVolume: 0.35,
+  backgroundMusicVolume: 0.7,
   christmasFrameEnabled: true,
 };
 
