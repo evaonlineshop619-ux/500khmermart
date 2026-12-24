@@ -8,6 +8,8 @@ import {
   SlideshowSettings,
 } from '../data/slides';
 import { SlideImage } from './SlideImage';
+import { NewSticker } from './NewSticker';
+import { preloadCachedMedia } from '../utils/mediaCache';
 import { playHourlyChime, playTingChime } from '../utils/audio';
 
 interface SlideshowPlaybackProps {
@@ -138,9 +140,11 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
 
     [nextIdx, prevIdx].forEach((idx) => {
       const targetSlide = slides[idx];
-      if (targetSlide?.src && !isVideoSrc(targetSlide.src, targetSlide.mediaType)) {
-        const img = new Image();
-        img.src = targetSlide.src;
+      if (targetSlide?.src) {
+        preloadCachedMedia(
+          targetSlide.src,
+          isVideoSrc(targetSlide.src, targetSlide.mediaType)
+        );
       }
     });
   }, [safeIndex, slides, playbackDeck, deckPos]);
@@ -389,6 +393,15 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
               location={prevSlide.location}
               className={`w-full h-full ${fitClass} object-center`}
             />
+            {prevSlide.isNew && (
+              <div
+                className={`absolute right-6 md:right-12 z-30 pointer-events-none ${
+                  showDockNav ? 'bottom-20 md:bottom-24' : 'bottom-8 md:bottom-12'
+                }`}
+              >
+                <NewSticker className="w-24 md:w-32 lg:w-40 aspect-square" animated={false} />
+              </div>
+            )}
           </div>
         )}
 
@@ -404,6 +417,15 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
               location={prevSlide.location}
               className={`w-full h-full ${fitClass} object-center`}
             />
+            {prevSlide.isNew && (
+              <div
+                className={`absolute right-6 md:right-12 z-30 pointer-events-none ${
+                  showDockNav ? 'bottom-20 md:bottom-24' : 'bottom-8 md:bottom-12'
+                }`}
+              >
+                <NewSticker className="w-24 md:w-32 lg:w-40 aspect-square" animated={false} />
+              </div>
+            )}
           </div>
         )}
 
@@ -444,6 +466,15 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
             }}
             className={`w-full h-full ${fitClass} object-center`}
           />
+          {activeSlide.isNew && (
+            <div
+              className={`absolute right-6 md:right-12 z-30 pointer-events-none ${
+                showDockNav ? 'bottom-20 md:bottom-24' : 'bottom-8 md:bottom-12'
+              }`}
+            >
+              <NewSticker className="w-24 md:w-32 lg:w-40 aspect-square" animated={!isPaused} />
+            </div>
+          )}
         </div>
       </div>
 

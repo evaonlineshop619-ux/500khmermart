@@ -10,8 +10,13 @@ import {
   SlideItem,
   SlideshowSettings,
 } from '../data/slides';
-import type { CreateSupabaseSlideInput } from '../data/supabaseSlides';
+import {
+  CreateSupabaseSlideInput,
+  isOptimizableCloudImage,
+  OptimizeSlideResult,
+} from '../data/supabaseSlides';
 import { SlideImage } from './SlideImage';
+import { NewSticker } from './NewSticker';
 
 interface AlbumBrowserProps {
   slides: SlideItem[];
@@ -40,8 +45,10 @@ interface AlbumBrowserProps {
   onStartSlideshow: (startSlideId?: string) => void;
   onUpdateSlideTitle: (slideId: string, newTitle: string) => void | Promise<void>;
   onUpdateSlideRepeatCount: (slideId: string, repeatCount: number) => void | Promise<void>;
+  onUpdateSlideIsNew: (slideId: string, isNew: boolean) => void | Promise<void>;
   onAddSlides: (inputs: Omit<CreateSupabaseSlideInput, 'ownerId'>[]) => Promise<void>;
   onRemoveSlide: (slideId: string) => void | Promise<void>;
+  onOptimizeSlideToWebp: (slide: SlideItem) => Promise<OptimizeSlideResult>;
 }
 
 const SUPABASE_SETUP_SQL = `create table if not exists public.slides (
@@ -57,6 +64,7 @@ const SUPABASE_SETUP_SQL = `create table if not exists public.slides (
   visibility text not null default 'public',
   owner_id uuid references auth.users(id),
   repeat_count integer not null default 1,
+  is_new boolean not null default false,
   created_at timestamptz not null default now()
 );
 
@@ -69,6 +77,7 @@ alter table public.slides add column if not exists storage_path text;
 alter table public.slides add column if not exists visibility text not null default 'public';
 alter table public.slides add column if not exists owner_id uuid references auth.users(id);
 alter table public.slides add column if not exists repeat_count integer not null default 1;
+alter table public.slides add column if not exists is_new boolean not null default false;
 alter table public.slides add column if not exists created_at timestamptz not null default now();
 
 grant usage on schema public to anon, authenticated;
@@ -150,13 +159,117 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
   onStartSlideshow,
   onUpdateSlideTitle,
   onUpdateSlideRepeatCount,
+  onUpdateSlideIsNew,
   onAddSlides,
   onRemoveSlide,
+  onOptimizeSlideToWebp,
 }) => {
   const filteredSlides = useMemo(() => {
     if (activeFilter === 'all') return slides;
     return slides.filter((s) => s.category === activeFilter);
   }, [slides, activeFilter]);
+
+  const optimizableSlides = useMemo(
+    () => slides.filter((s) => isOptimizableCloudImage(s)),
+    [slides]
+  );
+  const [isOptimizeModalOpen, setIsOptimizeModalOpen] = useState(false);
+  const [isOptimizing, setIsOptimizing] = useState(false);
+  const [optimizeDone, setOptimizeDone] = useState(false);
+  const [optimizeProgress, setOptimizeProgress] = useState({
+    current: 0,
+    total: 0,
+    converted: 0,
+    skipped: 0,
+    failed: 0,
+    savedBytes: 0,
+    currentTitle: '',
+    lastError: '',
+  });
+  const cancelOptimizeRef = useRef(false);
+
+  const openOptimizeModal = () => {
+    setOptimizeDone(false);
+    setOptimizeProgress({
+      current: 0,
+      total: optimizableSlides.length,
+      converted: 0,
+      skipped: 0,
+      failed: 0,
+      savedBytes: 0,
+      currentTitle: '',
+      lastError: '',
+    });
+    setIsOptimizeModalOpen(true);
+  };
+
+  const handleStartBatchOptimize = async () => {
+    const queue = [...optimizableSlides];
+    if (queue.length === 0) return;
+
+    cancelOptimizeRef.current = false;
+    setIsOptimizing(true);
+    setOptimizeDone(false);
+
+    let converted = 0;
+    let skipped = 0;
+    let failed = 0;
+    let savedBytes = 0;
+    let lastError = '';
+
+    setOptimizeProgress({
+      current: 0,
+      total: queue.length,
+      converted: 0,
+      skipped: 0,
+      failed: 0,
+      savedBytes: 0,
+      currentTitle: queue[0]?.cardTitle || '',
+      lastError: '',
+    });
+
+    for (let i = 0; i < queue.length; i += 1) {
+      if (cancelOptimizeRef.current) break;
+      const slide = queue[i];
+      setOptimizeProgress({
+        current: i + 1,
+        total: queue.length,
+        converted,
+        skipped,
+        failed,
+        savedBytes,
+        currentTitle: slide.cardTitle || slide.title,
+        lastError,
+      });
+
+      try {
+        const res = await onOptimizeSlideToWebp(slide);
+        if (res.replaced) {
+          converted += 1;
+          savedBytes += res.savedBytes;
+        } else {
+          skipped += 1;
+        }
+      } catch (err) {
+        failed += 1;
+        lastError = err instanceof Error ? err.message : 'Conversion failed';
+      }
+
+      setOptimizeProgress({
+        current: i + 1,
+        total: queue.length,
+        converted,
+        skipped,
+        failed,
+        savedBytes,
+        currentTitle: slide.cardTitle || slide.title,
+        lastError,
+      });
+    }
+
+    setIsOptimizing(false);
+    setOptimizeDone(true);
+  };
 
   const totalRoundSlots = useMemo(
     () => filteredSlides.reduce((sum, s) => sum + clampRepeatCount(s.repeatCount), 0),
@@ -192,17 +305,19 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
     }
   };
 
-  // Edit Title & Repeat Modal State
+  // Edit Title, Repeat & NEW! Sticker Modal State
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editingSlide, setEditingSlide] = useState<SlideItem | null>(null);
   const [editTitleInput, setEditTitleInput] = useState('');
   const [editRepeatInput, setEditRepeatInput] = useState<number>(1);
+  const [editIsNewInput, setEditIsNewInput] = useState<boolean>(false);
   const [isSavingTitle, setIsSavingTitle] = useState(false);
 
   const openEditModal = (slide: SlideItem) => {
     setEditingSlide(slide);
     setEditTitleInput(slide.title);
     setEditRepeatInput(clampRepeatCount(slide.repeatCount));
+    setEditIsNewInput(Boolean(slide.isNew));
     setIsEditModalOpen(true);
   };
 
@@ -217,6 +332,9 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
       if (editRepeatInput !== clampRepeatCount(editingSlide.repeatCount)) {
         await onUpdateSlideRepeatCount(editingSlide.id, editRepeatInput);
       }
+      if (editIsNewInput !== Boolean(editingSlide.isNew)) {
+        await onUpdateSlideIsNew(editingSlide.id, editIsNewInput);
+      }
       setIsEditModalOpen(false);
       setEditingSlide(null);
     } finally {
@@ -229,6 +347,7 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
   const [uploadTitle, setUploadTitle] = useState('');
   const [uploadUrl, setUploadUrl] = useState('');
   const [uploadRepeatCount, setUploadRepeatCount] = useState<number>(1);
+  const [uploadIsNew, setUploadIsNew] = useState<boolean>(true);
   const [stagedFiles, setStagedFiles] = useState<
     { name: string; file: File; previewUrl: string }[]
   >([]);
@@ -413,6 +532,7 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
     setUploadTitle('');
     setUploadUrl('');
     setUploadRepeatCount(1);
+    setUploadIsNew(true);
     setStagedFiles([]);
     setUploadError('');
     setIsAddModalOpen(true);
@@ -464,6 +584,7 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
             title: rawTitle.slice(0, SLIDE_CONSTRAINTS.TITLE_MAX),
             location: 'Published Album',
             repeatCount: uploadRepeatCount,
+            isNew: uploadIsNew,
           };
         });
         await onAddSlides(inputs);
@@ -491,6 +612,7 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
           title: finalTitle,
           location: 'Published Album',
           repeatCount: uploadRepeatCount,
+          isNew: uploadIsNew,
         },
       ]);
       setIsAddModalOpen(false);
@@ -582,6 +704,23 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                   <span>Sign In</span>
                 </button>
               ))}
+
+            {optimizableSlides.length > 0 && (
+              <button
+                type="button"
+                onClick={openOptimizeModal}
+                className="shrink-0 inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2.5 py-1.5 sm:px-4 sm:py-2.5 md:px-4 md:py-3 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-xs sm:text-label-lg transition-colors duration-focus-snap ease-focus-snap hover:border-emerald-400 hover:text-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 whitespace-nowrap cursor-pointer"
+                title="Convert old PNG/JPG photos to smaller WebP files"
+              >
+                <span
+                  className="material-symbols-outlined text-sm sm:text-title-md text-emerald-400"
+                  aria-hidden="true"
+                >
+                  compress
+                </span>
+                <span>WebP ({optimizableSlides.length})</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -740,6 +879,11 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                 location={featuredSlide.location}
                 className={`w-full h-full ${previewFitClass}`}
               />
+              {featuredSlide.isNew && (
+                <div className="absolute bottom-2.5 right-2.5 z-30 pointer-events-none">
+                  <NewSticker className="w-16 h-auto" animated={isPreviewPlaying} />
+                </div>
+              )}
             </div>
 
             {/* Live Preview Overlay Controls */}
@@ -854,6 +998,21 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                     {clampRepeatCount(featuredSlide.repeatCount)}×
                   </span>
                 )}
+                <button
+                  type="button"
+                  aria-pressed={Boolean(featuredSlide.isNew)}
+                  onClick={() => onUpdateSlideIsNew(featuredSlide.id, !featuredSlide.isNew)}
+                  className={`ml-1 inline-flex items-center gap-1 px-3 py-1 rounded-full font-mono text-xs font-bold transition-colors cursor-pointer ${
+                    featuredSlide.isNew
+                      ? 'bg-[#DC1618] text-white border border-[#9B0000] shadow-sm'
+                      : 'bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant hover:border-[#EB1D1F] hover:text-[#FF5A56]'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-sm" aria-hidden="true">
+                    new_releases
+                  </span>
+                  <span>{featuredSlide.isNew ? 'ថ្មី!! ON' : 'ថ្មី!! OFF'}</span>
+                </button>
               </div>
             </div>
 
@@ -1020,6 +1179,24 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                   <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
+                      aria-pressed={Boolean(slide.isNew)}
+                      aria-label={`${slide.isNew ? 'Remove' : 'Show'} ថ្មី!! sticker for ${slide.cardTitle}`}
+                      title={slide.isNew ? 'Remove ថ្មី!! sticker' : 'Add ថ្មី!! sticker'}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectSlide(slide.id);
+                        onUpdateSlideIsNew(slide.id, !slide.isNew);
+                      }}
+                      className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full font-khmer text-[10px] font-bold border transition-colors cursor-pointer ${
+                        slide.isNew
+                          ? 'bg-[#DC1618] text-white border-[#9B0000] shadow-sm'
+                          : 'bg-dark-surface-container-high text-dark-on-surface-variant border-dark-outline-variant hover:border-[#EB1D1F] hover:text-[#FF5A56]'
+                      }`}
+                    >
+                      <span>ថ្មី!!</span>
+                    </button>
+                    <button
+                      type="button"
                       aria-label={`Repeat ${repeatCount} times per round for ${slide.cardTitle}`}
                       title={`ចុចដើម្បីកំណត់ចំនួនដងលោតក្នុង ១ ជុំ (បច្ចុប្បន្ន ${repeatCount}×)`}
                       onClick={(e) => {
@@ -1128,29 +1305,54 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                             <span>VIDEO</span>
                           </span>
                         )}
+                        {slide.isNew && (
+                          <div className="absolute bottom-1 right-1 z-10 pointer-events-none">
+                            <NewSticker className="w-11 h-auto" animated={false} />
+                          </div>
+                        )}
                       </div>
                     </button>
 
-                    <button
-                      type="button"
-                      aria-label={`Repeat ${repeatCount} times per round for ${slide.cardTitle}`}
-                      title={`ចុចដើម្បីកំណត់ចំនួនដងលោតក្នុង ១ ជុំ (បច្ចុប្បន្ន ${repeatCount}×)`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelectSlide(slide.id);
-                        onUpdateSlideRepeatCount(slide.id, nextCycleRepeat);
-                      }}
-                      className={`absolute top-1.5 right-1.5 z-10 inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full font-mono text-[11px] tabular-nums border transition-colors cursor-pointer ${
-                        repeatCount > 1
-                          ? 'bg-[#FEAE01] text-[#032A7A] border-[#032A7A]/30 font-bold shadow-md'
-                          : 'bg-black/65 text-white/85 border-white/20 hover:border-[#FEAE01] hover:text-[#FEAE01]'
-                      }`}
-                    >
-                      <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
-                        repeat
-                      </span>
-                      <span>{repeatCount}×</span>
-                    </button>
+                    <div className="absolute top-1.5 right-1.5 z-10 flex items-center gap-1">
+                      <button
+                        type="button"
+                        aria-pressed={Boolean(slide.isNew)}
+                        aria-label={`${slide.isNew ? 'Remove' : 'Show'} ថ្មី!! sticker for ${slide.cardTitle}`}
+                        title={slide.isNew ? 'Remove ថ្មី!! sticker' : 'Add ថ្មី!! sticker'}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectSlide(slide.id);
+                          onUpdateSlideIsNew(slide.id, !slide.isNew);
+                        }}
+                        className={`inline-flex items-center px-1.5 py-0.5 rounded-full font-khmer text-[10px] font-bold border transition-colors cursor-pointer ${
+                          slide.isNew
+                            ? 'bg-[#DC1618] text-white border-[#9B0000] shadow-sm'
+                            : 'bg-black/65 text-white/80 border-white/20 hover:border-[#EB1D1F] hover:text-[#FF5A56]'
+                        }`}
+                      >
+                        ថ្មី!!
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Repeat ${repeatCount} times per round for ${slide.cardTitle}`}
+                        title={`ចុចដើម្បីកំណត់ចំនួនដងលោតក្នុង ១ ជុំ (បច្ចុប្បន្ន ${repeatCount}×)`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectSlide(slide.id);
+                          onUpdateSlideRepeatCount(slide.id, nextCycleRepeat);
+                        }}
+                        className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full font-mono text-[11px] tabular-nums border transition-colors cursor-pointer ${
+                          repeatCount > 1
+                            ? 'bg-[#FEAE01] text-[#032A7A] border-[#032A7A]/30 font-bold shadow-md'
+                            : 'bg-black/65 text-white/85 border-white/20 hover:border-[#FEAE01] hover:text-[#FEAE01]'
+                        }`}
+                      >
+                        <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
+                          repeat
+                        </span>
+                        <span>{repeatCount}×</span>
+                      </button>
+                    </div>
                   </div>
 
                   <div className="p-2.5 flex items-center justify-between gap-1.5 w-full">
@@ -1351,12 +1553,17 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
 
               {/* Preview Box if an image is staged or URL entered */}
               {modalPreviewSrc && (
-                <div className="aspect-video w-full max-h-48 rounded-xs overflow-hidden border border-dark-outline-variant bg-dark-surface-container-lowest flex items-center justify-center">
+                <div className="relative aspect-video w-full max-h-48 rounded-xs overflow-hidden border border-dark-outline-variant bg-dark-surface-container-lowest flex items-center justify-center">
                   <SlideImage
                     src={modalPreviewSrc}
                     alt={uploadTitle || 'Selected media preview'}
                     className="w-full h-full object-contain"
                   />
+                  {uploadIsNew && (
+                    <div className="absolute bottom-2 right-2 z-10 pointer-events-none">
+                      <NewSticker className="w-16 h-auto" animated={false} />
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1423,6 +1630,28 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                     );
                   })}
                 </div>
+              </div>
+
+              {/* Show ថ្មី!! Sticker toggle (enabled by default for new products) */}
+              <div className="flex items-center justify-between gap-3 p-3 rounded-sm bg-dark-surface-container-high border border-dark-outline-variant">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <NewSticker className="w-10 h-auto shrink-0" animated={false} />
+                  <span className="font-body text-sm text-dark-on-surface">
+                    Show &ldquo;<span className="font-khmer font-semibold">ថ្មី!!</span>&rdquo; sticker on slideshow
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  aria-pressed={uploadIsNew}
+                  onClick={() => setUploadIsNew((prev) => !prev)}
+                  className={`shrink-0 px-3.5 py-1.5 rounded-full font-mono text-xs font-bold border transition-colors cursor-pointer ${
+                    uploadIsNew
+                      ? 'bg-[#DC1618] text-white border-[#9B0000]'
+                      : 'bg-dark-surface-container text-dark-on-surface-variant border-dark-outline-variant hover:border-dark-primary'
+                  }`}
+                >
+                  {uploadIsNew ? 'ON' : 'OFF'}
+                </button>
               </div>
 
               {uploadError && (
@@ -1648,6 +1877,27 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                 </div>
               </div>
 
+              <div className="flex items-center justify-between gap-3 p-3 rounded-sm bg-dark-surface-container-high border border-dark-outline-variant">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <NewSticker className="w-10 h-auto shrink-0" animated={false} />
+                  <span className="font-body text-sm text-dark-on-surface">
+                    Show &ldquo;<span className="font-khmer font-semibold">ថ្មី!!</span>&rdquo; sticker on slideshow
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  aria-pressed={editIsNewInput}
+                  onClick={() => setEditIsNewInput((prev) => !prev)}
+                  className={`shrink-0 px-3.5 py-1.5 rounded-full font-mono text-xs font-bold border transition-colors cursor-pointer ${
+                    editIsNewInput
+                      ? 'bg-[#DC1618] text-white border-[#9B0000]'
+                      : 'bg-dark-surface-container text-dark-on-surface-variant border-dark-outline-variant hover:border-dark-primary'
+                  }`}
+                >
+                  {editIsNewInput ? 'ON' : 'OFF'}
+                </button>
+              </div>
+
               <div className="flex items-center justify-end gap-3 pt-2">
                 <button
                   type="button"
@@ -1665,6 +1915,132 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Batch PNG/JPG -> WebP Optimizer Modal */}
+      {isOptimizeModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Optimize Photos to WebP"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          onClick={() => {
+            if (!isOptimizing) setIsOptimizeModalOpen(false);
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-md bg-dark-surface-container border border-dark-outline-variant p-6 flex flex-col gap-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex flex-col gap-1">
+                <h2 className="font-display text-headline-sm text-dark-on-surface font-khmer">
+                  បម្លែងរូបចាស់ៗទៅ WebP
+                </h2>
+                <p className="font-body text-sm text-dark-on-surface-variant font-khmer">
+                  កាត់បន្ថយទំហំរូប PNG/JPG ចាស់ៗ ~85–90% ដើម្បីសន្សំ Cached Egress និងទំហំ Supabase។
+                </p>
+              </div>
+              {!isOptimizing && (
+                <button
+                  type="button"
+                  aria-label="Close"
+                  onClick={() => setIsOptimizeModalOpen(false)}
+                  className="w-8 h-8 rounded-full bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface flex items-center justify-center hover:border-dark-primary transition-colors cursor-pointer shrink-0"
+                >
+                  <span className="material-symbols-outlined text-base" aria-hidden="true">
+                    close
+                  </span>
+                </button>
+              )}
+            </div>
+
+            <div className="p-4 rounded-sm bg-dark-surface-container-high border border-dark-outline-variant flex flex-col gap-3">
+              <div className="flex items-center justify-between text-xs font-mono text-dark-on-surface-variant">
+                <span>
+                  {isOptimizing
+                    ? `Converting ${optimizeProgress.current} / ${optimizeProgress.total}`
+                    : optimizeDone
+                    ? `Completed (${optimizeProgress.current} / ${optimizeProgress.total})`
+                    : `${optimizableSlides.length} photos ready`}
+                </span>
+                <span className="text-emerald-400 font-bold">
+                  Saved {formatFileSizeMb(optimizeProgress.savedBytes)}
+                </span>
+              </div>
+
+              <div className="w-full h-2 rounded-full bg-dark-surface-container overflow-hidden">
+                <div
+                  className="h-full bg-emerald-400 transition-all duration-300"
+                  style={{
+                    width: `${
+                      optimizeProgress.total > 0
+                        ? Math.round((optimizeProgress.current / optimizeProgress.total) * 100)
+                        : 0
+                    }%`,
+                  }}
+                />
+              </div>
+
+              {optimizeProgress.currentTitle && (isOptimizing || optimizeDone) && (
+                <p className="font-body text-xs text-dark-on-surface-variant truncate">
+                  {optimizeProgress.currentTitle}
+                </p>
+              )}
+
+              {(isOptimizing || optimizeDone) && (
+                <div className="flex flex-wrap items-center gap-3 text-xs font-mono">
+                  <span className="text-emerald-400">OK: {optimizeProgress.converted}</span>
+                  <span className="text-dark-on-surface-variant">
+                    Skip: {optimizeProgress.skipped}
+                  </span>
+                  {optimizeProgress.failed > 0 && (
+                    <span className="text-red-400">Err: {optimizeProgress.failed}</span>
+                  )}
+                </div>
+              )}
+
+              {optimizeProgress.lastError && (
+                <p className="font-body text-xs text-red-400 break-words">
+                  {optimizeProgress.lastError}
+                </p>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-3">
+              {isOptimizing ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    cancelOptimizeRef.current = true;
+                  }}
+                  className="px-5 py-2.5 rounded-full bg-red-600/20 text-red-300 border border-red-500/40 font-label text-label-lg hover:bg-red-600/30 transition-colors cursor-pointer"
+                >
+                  Stop
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setIsOptimizeModalOpen(false)}
+                    className="px-5 py-2.5 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-lg hover:border-dark-primary transition-colors cursor-pointer"
+                  >
+                    {optimizeDone ? 'Done' : 'Cancel'}
+                  </button>
+                  {!optimizeDone && optimizableSlides.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleStartBatchOptimize}
+                      className="px-6 py-2.5 rounded-full bg-emerald-500 text-slate-950 font-label font-semibold text-label-lg hover:bg-emerald-400 transition-colors cursor-pointer"
+                    >
+                      Start WebP ({optimizableSlides.length})
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
           </div>
         </div>
       )}

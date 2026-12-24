@@ -102,3 +102,75 @@ export async function compressImageFileToDataUrl(file: File): Promise<string> {
   const raw = await readFileAsDataUrl(file);
   return compressDataUrlIfNeeded(raw);
 }
+
+function canvasToBlob(canvas: HTMLCanvasElement, mime: string, quality: number): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    canvas.toBlob((blob) => resolve(blob), mime, quality);
+  });
+}
+
+/**
+ * Compresses large uploaded images (especially heavy 2-3MB PNGs) into crisp WebP
+ * (max 1920x1080) before uploading to Supabase Storage to drastically cut egress.
+ */
+export async function compressImageFileForUpload(file: File): Promise<File> {
+  if (
+    !file.type.startsWith('image/') ||
+    file.type === 'image/gif' ||
+    file.type === 'image/svg+xml'
+  ) {
+    return file;
+  }
+
+  // Skip tiny already-optimized images under 180 KB
+  if (file.size <= 180_000 && file.type === 'image/webp') {
+    return file;
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await loadImageElement(objectUrl);
+    const origW = img.naturalWidth || 1920;
+    const origH = img.naturalHeight || 1080;
+
+    const maxW = 1920;
+    const maxH = 1080;
+    const scale = Math.min(1, maxW / origW, maxH / origH);
+    const targetW = Math.max(1, Math.round(origW * scale));
+    const targetH = Math.max(1, Math.round(origH * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return file;
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+
+    let blob = await canvasToBlob(canvas, 'image/webp', 0.82);
+    let mime = 'image/webp';
+    let ext = 'webp';
+
+    if (!blob || blob.type !== 'image/webp') {
+      blob = await canvasToBlob(canvas, 'image/jpeg', 0.82);
+      mime = 'image/jpeg';
+      ext = 'jpg';
+    }
+
+    if (!blob || blob.size >= file.size) {
+      return file;
+    }
+
+    const baseName = file.name.replace(/\.[^.]+$/, '') || 'slide';
+    return new File([blob], `${baseName}.${ext}`, {
+      type: mime,
+      lastModified: Date.now(),
+    });
+  } catch {
+    return file;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}

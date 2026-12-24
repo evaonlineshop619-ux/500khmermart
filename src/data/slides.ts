@@ -64,6 +64,7 @@ export interface SlideItem {
   source?: 'builtin' | 'cloud' | 'local';
   mediaType?: 'image' | 'video';
   repeatCount?: number;
+  isNew?: boolean;
 }
 
 export const MAX_REPEAT_PER_ROUND = 10;

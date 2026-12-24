@@ -6,6 +6,8 @@ import {
   SLIDE_CONSTRAINTS,
 } from './slides';
 import { SUPABASE_BUCKET, supabase } from '../lib/supabase';
+import { compressImageFileForUpload } from '../utils/imageCompress';
+import { getCachedBlobIfPresent, putBlobInMediaCache } from '../utils/mediaCache';
 
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB image & video support
 
@@ -22,6 +24,7 @@ export interface SupabaseSlideRow {
   visibility: 'public' | 'private';
   owner_id?: string | null;
   repeat_count?: number | null;
+  is_new?: boolean | null;
   created_at?: string;
 }
 
@@ -52,11 +55,17 @@ export function rowToSlideItem(row: SupabaseSlideRow): SlideItem {
       row.repeat_count !== undefined && row.repeat_count !== null
         ? clampRepeatCount(row.repeat_count)
         : undefined,
+    isNew:
+      row.is_new !== undefined && row.is_new !== null
+        ? Boolean(row.is_new)
+        : undefined,
   };
 }
 
 export function getSlidesSignature(slides: SlideItem[]): string {
-  return slides.map((s) => `${s.id}:${s.title}:${s.src}:${s.repeatCount ?? 1}`).join('|');
+  return slides
+    .map((s) => `${s.id}:${s.title}:${s.src}:${s.repeatCount ?? 1}:${s.isNew ? 1 : 0}`)
+    .join('|');
 }
 
 export async function fetchSupabasePublicSlides(): Promise<FetchSlidesResult> {
@@ -64,29 +73,51 @@ export async function fetchSupabasePublicSlides(): Promise<FetchSlidesResult> {
     return { slides: [], needsTableSetup: false, errorMessage: 'Supabase is not configured.' };
   }
 
-  const { data, error } = await supabase
-    .from('slides')
-    .select('*')
-    .eq('visibility', 'public')
-    .order('created_at', { ascending: false })
-    .limit(100);
+  const pageSize = 500;
+  const maxPages = 20; // safety guard up to 10,000 slides
+  const allRows: SupabaseSlideRow[] = [];
+  const seenIds = new Set<string>();
 
-  if (error) {
-    if (
-      error.code === 'PGRST205' ||
-      error.code === '42501' ||
-      error.code === '42703' ||
-      error.message.includes('Could not find the table') ||
-      error.message.includes('permission denied')
-    ) {
-      return { slides: [], needsTableSetup: true, errorMessage: error.message };
+  for (let page = 0; page < maxPages; page += 1) {
+    const from = page * pageSize;
+    const to = from + pageSize - 1;
+
+    const { data, error } = await supabase
+      .from('slides')
+      .select('*')
+      .eq('visibility', 'public')
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(from, to);
+
+    if (error) {
+      if (
+        error.code === 'PGRST205' ||
+        error.code === '42501' ||
+        error.code === '42703' ||
+        error.message.includes('Could not find the table') ||
+        error.message.includes('permission denied')
+      ) {
+        return { slides: [], needsTableSetup: true, errorMessage: error.message };
+      }
+      return { slides: [], needsTableSetup: false, errorMessage: error.message };
     }
-    return { slides: [], needsTableSetup: false, errorMessage: error.message };
+
+    const batch = (data || []) as SupabaseSlideRow[];
+    for (const row of batch) {
+      if (!seenIds.has(row.id)) {
+        seenIds.add(row.id);
+        allRows.push(row);
+      }
+    }
+
+    if (batch.length < pageSize) {
+      break;
+    }
   }
 
-  const rows = (data || []) as SupabaseSlideRow[];
   return {
-    slides: rows.map(rowToSlideItem),
+    slides: allRows.map(rowToSlideItem),
     needsTableSetup: false,
   };
 }
@@ -110,6 +141,7 @@ export interface CreateSupabaseSlideInput {
   location?: string;
   ownerId?: string | null;
   repeatCount?: number;
+  isNew?: boolean;
 }
 
 export async function createSupabaseSlide(input: CreateSupabaseSlideInput): Promise<SlideItem> {
@@ -138,16 +170,17 @@ export async function createSupabaseSlide(input: CreateSupabaseSlideInput): Prom
       throw new Error('File exceeds the 100 MB upload limit.');
     }
 
-    const ext = getSafeExtension(input.file);
+    const fileToUpload = isImage ? await compressImageFileForUpload(input.file) : input.file;
+    const ext = getSafeExtension(fileToUpload);
     const folder = input.ownerId || 'public';
     storagePath = `${folder}/${id}.${ext}`;
 
     const { error: uploadError } = await supabase.storage
       .from(SUPABASE_BUCKET)
-      .upload(storagePath, input.file, {
-        cacheControl: '3600',
+      .upload(storagePath, fileToUpload, {
+        cacheControl: '31536000',
         upsert: false,
-        contentType: input.file.type,
+        contentType: fileToUpload.type,
       });
 
     if (uploadError) {
@@ -168,6 +201,7 @@ export async function createSupabaseSlide(input: CreateSupabaseSlideInput): Prom
   }
 
   const repeatCount = clampRepeatCount(input.repeatCount);
+  const isNew = Boolean(input.isNew);
   const baseRowPayload: Omit<SupabaseSlideRow, 'created_at'> = {
     id,
     title,
@@ -181,27 +215,50 @@ export async function createSupabaseSlide(input: CreateSupabaseSlideInput): Prom
     visibility: 'public',
     owner_id: input.ownerId || null,
   };
-  const payloadWithRepeat: Omit<SupabaseSlideRow, 'created_at'> =
-    repeatCount > 1 ? { ...baseRowPayload, repeat_count: repeatCount } : baseRowPayload;
+  const payloadWithExtras: Omit<SupabaseSlideRow, 'created_at'> = {
+    ...baseRowPayload,
+    ...(repeatCount > 1 ? { repeat_count: repeatCount } : {}),
+    ...(isNew ? { is_new: true } : {}),
+  };
 
   let insertResult = await supabase
     .from('slides')
-    .insert(payloadWithRepeat)
+    .insert(payloadWithExtras)
     .select('*')
     .single();
 
   if (
     insertResult.error &&
-    repeatCount > 1 &&
+    (repeatCount > 1 || isNew) &&
     (insertResult.error.code === '42703' ||
       insertResult.error.code === 'PGRST204' ||
-      insertResult.error.message.includes('repeat_count'))
+      insertResult.error.message.includes('repeat_count') ||
+      insertResult.error.message.includes('is_new'))
   ) {
+    // Fallback if only one optional column exists or neither exists
+    const retryWithRepeatOnly: Omit<SupabaseSlideRow, 'created_at'> =
+      repeatCount > 1 && !insertResult.error.message.includes('repeat_count')
+        ? { ...baseRowPayload, repeat_count: repeatCount }
+        : baseRowPayload;
     insertResult = await supabase
       .from('slides')
-      .insert(baseRowPayload)
+      .insert(retryWithRepeatOnly)
       .select('*')
       .single();
+
+    if (
+      insertResult.error &&
+      retryWithRepeatOnly !== baseRowPayload &&
+      (insertResult.error.code === '42703' ||
+        insertResult.error.code === 'PGRST204' ||
+        insertResult.error.message.includes('repeat_count'))
+    ) {
+      insertResult = await supabase
+        .from('slides')
+        .insert(baseRowPayload)
+        .select('*')
+        .single();
+    }
   }
 
   const { data, error: insertError } = insertResult;
@@ -217,7 +274,7 @@ export async function createSupabaseSlide(input: CreateSupabaseSlideInput): Prom
   }
 
   const created = rowToSlideItem(data as SupabaseSlideRow);
-  return { ...created, repeatCount };
+  return { ...created, repeatCount, isNew };
 }
 
 export async function updateSupabaseSlideTitle(slideId: string, newTitle: string): Promise<void> {
@@ -235,6 +292,170 @@ export async function updateSupabaseSlideTitle(slideId: string, newTitle: string
   }
 }
 
+export interface SharedSlideMeta {
+  newBadges: Record<string, boolean>;
+  repeats: Record<string, number>;
+  updatedAt: number;
+}
+
+const META_FOLDER = 'public/_meta';
+const META_FILE_PATTERN = /^state-(\d+)-([a-z0-9]+)\.json$/i;
+let metaWriteQueue: Promise<unknown> = Promise.resolve();
+
+function isOptionalColumnOrPermissionError(error: { code?: string; message?: string }): boolean {
+  const code = error.code || '';
+  const msg = (error.message || '').toLowerCase();
+  return (
+    code === '42703' ||
+    code === 'PGRST204' ||
+    code === '42501' ||
+    msg.includes('repeat_count') ||
+    msg.includes('is_new') ||
+    msg.includes('permission denied')
+  );
+}
+
+export async function fetchSharedSlideMeta(): Promise<{
+  meta: SharedSlideMeta;
+  found: boolean;
+  fileNames: string[];
+}> {
+  const empty: SharedSlideMeta = { newBadges: {}, repeats: {}, updatedAt: 0 };
+  if (!supabase) {
+    return { meta: empty, found: false, fileNames: [] };
+  }
+
+  try {
+    const { data: files, error } = await supabase.storage
+      .from(SUPABASE_BUCKET)
+      .list(META_FOLDER, {
+        limit: 25,
+        sortBy: { column: 'name', order: 'desc' },
+      });
+
+    if (error || !files || files.length === 0) {
+      return { meta: empty, found: false, fileNames: [] };
+    }
+
+    const stateFiles = files
+      .map((f) => f.name)
+      .filter((name) => META_FILE_PATTERN.test(name))
+      .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
+
+    if (stateFiles.length === 0) {
+      return { meta: empty, found: false, fileNames: [] };
+    }
+
+    const latestName = stateFiles[0];
+    const { data: urlData } = supabase.storage
+      .from(SUPABASE_BUCKET)
+      .getPublicUrl(`${META_FOLDER}/${latestName}`);
+
+    const res = await fetch(`${urlData.publicUrl}?t=${Date.now()}`, {
+      cache: 'no-store',
+    });
+
+    if (!res.ok) {
+      return { meta: empty, found: false, fileNames: stateFiles };
+    }
+
+    const parsed = (await res.json()) as Partial<SharedSlideMeta>;
+    const newBadges: Record<string, boolean> = {};
+    if (parsed.newBadges && typeof parsed.newBadges === 'object') {
+      for (const [id, val] of Object.entries(parsed.newBadges)) {
+        if (val === true) newBadges[id] = true;
+      }
+    }
+
+    const repeats: Record<string, number> = {};
+    if (parsed.repeats && typeof parsed.repeats === 'object') {
+      for (const [id, val] of Object.entries(parsed.repeats)) {
+        const clamped = clampRepeatCount(val);
+        if (clamped > 1) repeats[id] = clamped;
+      }
+    }
+
+    return {
+      meta: {
+        newBadges,
+        repeats,
+        updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0,
+      },
+      found: true,
+      fileNames: stateFiles,
+    };
+  } catch {
+    return { meta: empty, found: false, fileNames: [] };
+  }
+}
+
+export function saveSharedSlideMetaEntries(
+  entries: Array<{ slideId: string; isNew?: boolean; repeatCount?: number }>
+): Promise<SharedSlideMeta | null> {
+  if (!supabase || entries.length === 0) {
+    return Promise.resolve(null);
+  }
+
+  const run = async (): Promise<SharedSlideMeta | null> => {
+    if (!supabase) return null;
+    const latest = await fetchSharedSlideMeta();
+    const nextNewBadges: Record<string, boolean> = { ...latest.meta.newBadges };
+    const nextRepeats: Record<string, number> = { ...latest.meta.repeats };
+
+    for (const entry of entries) {
+      if (!entry.slideId) continue;
+      if (entry.isNew !== undefined) {
+        if (entry.isNew) {
+          nextNewBadges[entry.slideId] = true;
+        } else {
+          delete nextNewBadges[entry.slideId];
+        }
+      }
+      if (entry.repeatCount !== undefined) {
+        const clamped = clampRepeatCount(entry.repeatCount);
+        if (clamped > 1) {
+          nextRepeats[entry.slideId] = clamped;
+        } else {
+          delete nextRepeats[entry.slideId];
+        }
+      }
+    }
+
+    const nextMeta: SharedSlideMeta = {
+      newBadges: nextNewBadges,
+      repeats: nextRepeats,
+      updatedAt: Date.now(),
+    };
+
+    const fileName = `state-${nextMeta.updatedAt}-${Math.random().toString(36).slice(2, 8)}.json`;
+    const filePath = `${META_FOLDER}/${fileName}`;
+    const blob = new Blob([JSON.stringify(nextMeta)], { type: 'application/json' });
+
+    const { error: uploadError } = await supabase.storage
+      .from(SUPABASE_BUCKET)
+      .upload(filePath, blob, {
+        cacheControl: '0',
+        upsert: false,
+        contentType: 'application/json',
+      });
+
+    if (uploadError) {
+      throw new Error(`Failed to sync sticker state: ${uploadError.message}`);
+    }
+
+    if (latest.fileNames.length > 0) {
+      const oldPaths = latest.fileNames.map((name) => `${META_FOLDER}/${name}`);
+      await supabase.storage.from(SUPABASE_BUCKET).remove(oldPaths).catch(() => {});
+    }
+
+    return nextMeta;
+  };
+
+  const result = metaWriteQueue.then(run, run);
+  metaWriteQueue = result.catch(() => null);
+  return result;
+}
+
 export async function updateSupabaseSlideRepeatCount(
   slideId: string,
   repeatCount: number
@@ -249,11 +470,28 @@ export async function updateSupabaseSlideRepeatCount(
     .eq('id', slideId);
 
   if (error) {
-    if (
-      error.code === '42703' ||
-      error.code === 'PGRST204' ||
-      error.message.includes('repeat_count')
-    ) {
+    if (isOptionalColumnOrPermissionError(error)) {
+      return { persistedToDb: false };
+    }
+    throw new Error(error.message);
+  }
+  return { persistedToDb: true };
+}
+
+export async function updateSupabaseSlideIsNew(
+  slideId: string,
+  isNew: boolean
+): Promise<{ persistedToDb: boolean }> {
+  if (!supabase) {
+    return { persistedToDb: false };
+  }
+  const { error } = await supabase
+    .from('slides')
+    .update({ is_new: Boolean(isNew) })
+    .eq('id', slideId);
+
+  if (error) {
+    if (isOptionalColumnOrPermissionError(error)) {
       return { persistedToDb: false };
     }
     throw new Error(error.message);
@@ -274,4 +512,167 @@ export async function deleteSupabaseSlide(slide: SlideItem): Promise<void> {
   if (slide.storagePath) {
     await supabase.storage.from(SUPABASE_BUCKET).remove([slide.storagePath]).catch(() => {});
   }
+}
+
+export function isOptimizableCloudImage(slide: SlideItem): boolean {
+  if (slide.source !== 'cloud') return false;
+  if (isVideoSrc(slide.src, slide.mediaType)) return false;
+  if (!slide.src.includes('/storage/v1/object/public/')) return false;
+  const cleanUrl = slide.src.split('?')[0].split('#')[0].toLowerCase();
+  if (cleanUrl.endsWith('.webp') || cleanUrl.endsWith('.gif') || cleanUrl.endsWith('.svg')) {
+    return false;
+  }
+  return (
+    cleanUrl.endsWith('.png') ||
+    cleanUrl.endsWith('.jpg') ||
+    cleanUrl.endsWith('.jpeg') ||
+    cleanUrl.endsWith('.bmp')
+  );
+}
+
+export interface OptimizeSlideResult {
+  replaced: boolean;
+  newSlide?: SlideItem;
+  oldBytes: number;
+  newBytes: number;
+  savedBytes: number;
+  reason?: string;
+}
+
+export async function optimizeSupabaseSlideToWebp(
+  slide: SlideItem,
+  ownerId?: string | null
+): Promise<OptimizeSlideResult> {
+  if (!supabase) {
+    throw new Error('Supabase is not configured.');
+  }
+  if (!isOptimizableCloudImage(slide)) {
+    return { replaced: false, oldBytes: 0, newBytes: 0, savedBytes: 0, reason: 'already_optimized' };
+  }
+
+  // Reuse cached local blob when available so conversion does not trigger extra egress
+  let sourceBlob = await getCachedBlobIfPresent(slide.src);
+  if (!sourceBlob) {
+    const res = await fetch(slide.src, { mode: 'cors', credentials: 'omit' });
+    if (!res.ok) {
+      throw new Error(`Unable to download "${slide.title}"`);
+    }
+    sourceBlob = await res.blob();
+  }
+
+  const oldBytes = sourceBlob.size;
+  const guessedMime = sourceBlob.type && sourceBlob.type.startsWith('image/')
+    ? sourceBlob.type
+    : slide.src.toLowerCase().includes('.png')
+    ? 'image/png'
+    : 'image/jpeg';
+  const extFromMime = guessedMime.split('/')[1] || 'png';
+  const originalFile = new File([sourceBlob], `${slide.id}.${extFromMime}`, { type: guessedMime });
+
+  const compressedFile = await compressImageFileForUpload(originalFile);
+  const newBytes = compressedFile.size;
+
+  // Only replace if the compressed image saves meaningful space (>20% or >50KB)
+  const savedBytes = Math.max(0, oldBytes - newBytes);
+  if (savedBytes < 50_000 && newBytes >= oldBytes * 0.8) {
+    return { replaced: false, oldBytes, newBytes, savedBytes: 0, reason: 'no_meaningful_saving' };
+  }
+
+  const newId = `slide-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const newExt = getSafeExtension(compressedFile);
+  const folder = slide.ownerId || ownerId || 'public';
+  const newStoragePath = `${folder}/${newId}.${newExt}`;
+
+  const { error: uploadError } = await supabase.storage
+    .from(SUPABASE_BUCKET)
+    .upload(newStoragePath, compressedFile, {
+      cacheControl: '31536000',
+      upsert: false,
+      contentType: compressedFile.type,
+    });
+
+  if (uploadError) {
+    throw new Error(`Upload failed: ${uploadError.message}`);
+  }
+
+  const { data: publicUrlData } = supabase.storage
+    .from(SUPABASE_BUCKET)
+    .getPublicUrl(newStoragePath);
+  const newSrc = publicUrlData.publicUrl;
+
+  const repeatCount = clampRepeatCount(slide.repeatCount);
+  const isNew = Boolean(slide.isNew);
+  const createdAtIso =
+    slide.createdAtMs && slide.createdAtMs > 0
+      ? new Date(slide.createdAtMs).toISOString()
+      : undefined;
+
+  const baseRowPayload: Omit<SupabaseSlideRow, 'created_at'> & { created_at?: string } = {
+    id: newId,
+    title: slide.title,
+    card_title: slide.cardTitle || slide.title,
+    location: slide.location,
+    card_location: slide.cardLocation || slide.location,
+    category: slide.category || 'campaigns',
+    collection_label: slide.collectionLabel || 'Studio Campaigns',
+    src: newSrc,
+    storage_path: newStoragePath,
+    visibility: slide.visibility || 'public',
+    owner_id: slide.ownerId || ownerId || null,
+    ...(createdAtIso ? { created_at: createdAtIso } : {}),
+  };
+
+  let insertResult = await supabase
+    .from('slides')
+    .insert({
+      ...baseRowPayload,
+      ...(repeatCount > 1 ? { repeat_count: repeatCount } : {}),
+      ...(isNew ? { is_new: true } : {}),
+    })
+    .select('*')
+    .single();
+
+  if (
+    insertResult.error &&
+    isOptionalColumnOrPermissionError(insertResult.error)
+  ) {
+    insertResult = await supabase
+      .from('slides')
+      .insert(baseRowPayload)
+      .select('*')
+      .single();
+  }
+
+  if (insertResult.error || !insertResult.data) {
+    await supabase.storage.from(SUPABASE_BUCKET).remove([newStoragePath]).catch(() => {});
+    throw new Error(insertResult.error?.message || 'Failed to insert optimized slide');
+  }
+
+  // Delete old database row only AFTER the new optimized row exists safely
+  const { error: deleteOldError } = await supabase
+    .from('slides')
+    .delete()
+    .eq('id', slide.id);
+
+  if (deleteOldError) {
+    // Roll back the new row/file so no duplicates remain
+    await supabase.from('slides').delete().eq('id', newId);
+    await supabase.storage.from(SUPABASE_BUCKET).remove([newStoragePath]).catch(() => {});
+    throw new Error(`Failed to replace old slide: ${deleteOldError.message}`);
+  }
+
+  // Remove old heavy PNG/JPG from storage and cache the new WebP locally
+  if (slide.storagePath) {
+    await supabase.storage.from(SUPABASE_BUCKET).remove([slide.storagePath]).catch(() => {});
+  }
+  await putBlobInMediaCache(newSrc, compressedFile);
+
+  const created = rowToSlideItem(insertResult.data as SupabaseSlideRow);
+  return {
+    replaced: true,
+    newSlide: { ...created, repeatCount, isNew },
+    oldBytes,
+    newBytes,
+    savedBytes,
+  };
 }
