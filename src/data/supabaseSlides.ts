@@ -8,6 +8,12 @@ import {
 import { SUPABASE_BUCKET, supabase } from '../lib/supabase';
 import { compressImageFileForUpload } from '../utils/imageCompress';
 import { getCachedBlobIfPresent, putBlobInMediaCache } from '../utils/mediaCache';
+import {
+  deleteFileFromR2,
+  isR2Configured,
+  isR2StoragePath,
+  uploadFileToR2,
+} from '../utils/r2Storage';
 
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB image & video support
 
@@ -134,6 +140,55 @@ function getSafeExtension(file: File): string {
   return fromMime || (file.type.startsWith('video/') ? 'mp4' : 'jpg');
 }
 
+async function uploadMediaAuto(
+  file: File,
+  id: string,
+  ownerId?: string | null
+): Promise<{ url: string; storagePath: string }> {
+  if (await isR2Configured()) {
+    return uploadFileToR2(file);
+  }
+
+  if (!supabase) {
+    throw new Error('Supabase is not configured.');
+  }
+
+  const ext = getSafeExtension(file);
+  const folder = ownerId || 'public';
+  const storagePath = `${folder}/${id}.${ext}`;
+
+  const { error: uploadError } = await supabase.storage
+    .from(SUPABASE_BUCKET)
+    .upload(storagePath, file, {
+      cacheControl: '31536000',
+      upsert: false,
+      contentType: file.type,
+    });
+
+  if (uploadError) {
+    throw new Error(`Storage upload failed: ${uploadError.message}`);
+  }
+
+  const { data: publicUrlData } = supabase.storage
+    .from(SUPABASE_BUCKET)
+    .getPublicUrl(storagePath);
+
+  return {
+    url: publicUrlData.publicUrl,
+    storagePath,
+  };
+}
+
+async function removeMediaByPath(storagePath?: string | null): Promise<void> {
+  if (!storagePath) return;
+  if (isR2StoragePath(storagePath)) {
+    await deleteFileFromR2(storagePath).catch(() => {});
+    return;
+  }
+  if (!supabase) return;
+  await supabase.storage.from(SUPABASE_BUCKET).remove([storagePath]).catch(() => {});
+}
+
 export interface CreateSupabaseSlideInput {
   file?: File;
   url?: string;
@@ -171,27 +226,9 @@ export async function createSupabaseSlide(input: CreateSupabaseSlideInput): Prom
     }
 
     const fileToUpload = isImage ? await compressImageFileForUpload(input.file) : input.file;
-    const ext = getSafeExtension(fileToUpload);
-    const folder = input.ownerId || 'public';
-    storagePath = `${folder}/${id}.${ext}`;
-
-    const { error: uploadError } = await supabase.storage
-      .from(SUPABASE_BUCKET)
-      .upload(storagePath, fileToUpload, {
-        cacheControl: '31536000',
-        upsert: false,
-        contentType: fileToUpload.type,
-      });
-
-    if (uploadError) {
-      throw new Error(`Storage upload failed: ${uploadError.message}`);
-    }
-
-    const { data: publicUrlData } = supabase.storage
-      .from(SUPABASE_BUCKET)
-      .getPublicUrl(storagePath);
-
-    finalSrc = publicUrlData.publicUrl;
+    const uploaded = await uploadMediaAuto(fileToUpload, id, input.ownerId);
+    storagePath = uploaded.storagePath;
+    finalSrc = uploaded.url;
   } else {
     const trimmed = (input.url || '').trim();
     if (!trimmed || !/^https?:\/\/.+/.test(trimmed)) {
@@ -265,7 +302,7 @@ export async function createSupabaseSlide(input: CreateSupabaseSlideInput): Prom
 
   if (insertError) {
     if (storagePath) {
-      await supabase.storage.from(SUPABASE_BUCKET).remove([storagePath]).catch(() => {});
+      await removeMediaByPath(storagePath);
     }
     if (insertError.code === 'PGRST205') {
       throw new Error('The "slides" table does not exist in Supabase yet. Run the setup SQL first.');
@@ -510,7 +547,7 @@ export async function deleteSupabaseSlide(slide: SlideItem): Promise<void> {
   }
 
   if (slide.storagePath) {
-    await supabase.storage.from(SUPABASE_BUCKET).remove([slide.storagePath]).catch(() => {});
+    await removeMediaByPath(slide.storagePath);
   }
 }
 
@@ -579,26 +616,9 @@ export async function optimizeSupabaseSlideToWebp(
   }
 
   const newId = `slide-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  const newExt = getSafeExtension(compressedFile);
-  const folder = slide.ownerId || ownerId || 'public';
-  const newStoragePath = `${folder}/${newId}.${newExt}`;
-
-  const { error: uploadError } = await supabase.storage
-    .from(SUPABASE_BUCKET)
-    .upload(newStoragePath, compressedFile, {
-      cacheControl: '31536000',
-      upsert: false,
-      contentType: compressedFile.type,
-    });
-
-  if (uploadError) {
-    throw new Error(`Upload failed: ${uploadError.message}`);
-  }
-
-  const { data: publicUrlData } = supabase.storage
-    .from(SUPABASE_BUCKET)
-    .getPublicUrl(newStoragePath);
-  const newSrc = publicUrlData.publicUrl;
+  const uploaded = await uploadMediaAuto(compressedFile, newId, slide.ownerId || ownerId);
+  const newStoragePath = uploaded.storagePath;
+  const newSrc = uploaded.url;
 
   const repeatCount = clampRepeatCount(slide.repeatCount);
   const isNew = Boolean(slide.isNew);
@@ -644,7 +664,7 @@ export async function optimizeSupabaseSlideToWebp(
   }
 
   if (insertResult.error || !insertResult.data) {
-    await supabase.storage.from(SUPABASE_BUCKET).remove([newStoragePath]).catch(() => {});
+    await removeMediaByPath(newStoragePath);
     throw new Error(insertResult.error?.message || 'Failed to insert optimized slide');
   }
 
@@ -657,13 +677,13 @@ export async function optimizeSupabaseSlideToWebp(
   if (deleteOldError) {
     // Roll back the new row/file so no duplicates remain
     await supabase.from('slides').delete().eq('id', newId);
-    await supabase.storage.from(SUPABASE_BUCKET).remove([newStoragePath]).catch(() => {});
+    await removeMediaByPath(newStoragePath);
     throw new Error(`Failed to replace old slide: ${deleteOldError.message}`);
   }
 
   // Remove old heavy PNG/JPG from storage and cache the new WebP locally
   if (slide.storagePath) {
-    await supabase.storage.from(SUPABASE_BUCKET).remove([slide.storagePath]).catch(() => {});
+    await removeMediaByPath(slide.storagePath);
   }
   await putBlobInMediaCache(newSrc, compressedFile);
 
