@@ -226,6 +226,146 @@
   }
 }
 
+@keyframes xmas-twinkle {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.82);
+  }
+}
+
+@keyframes xmas-snow-fall {
+  0% {
+    transform: translate3d(0, -14%, 0) rotate(0deg);
+  }
+  25% {
+    transform: translate3d(18px, 24vh, 0) rotate(90deg);
+  }
+  50% {
+    transform: translate3d(-12px, 54vh, 0) rotate(180deg);
+  }
+  75% {
+    transform: translate3d(20px, 84vh, 0) rotate(270deg);
+  }
+  100% {
+    transform: translate3d(-8px, 114vh, 0) rotate(360deg);
+  }
+}
+
+@keyframes xmas-snow-fall-compact {
+  0% {
+    transform: translate3d(0, -24px, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(10px, 130px, 0) rotate(180deg);
+  }
+  100% {
+    transform: translate3d(-6px, 270px, 0) rotate(360deg);
+  }
+}
+
+@keyframes xmas-star-glow {
+  0%, 100% {
+    opacity: 1;
+    filter: drop-shadow(0 0 8px rgba(255, 224, 102, 0.95));
+  }
+  50% {
+    opacity: 0.78;
+    filter: drop-shadow(0 0 15px rgba(255, 240, 150, 1));
+  }
+}
+
+@keyframes xmas-santa-fly {
+  0% {
+    transform: translate3d(-30vw, 28px, 0) rotate(-3deg);
+  }
+  25% {
+    transform: translate3d(5vw, -8px, 0) rotate(-1deg);
+  }
+  50% {
+    transform: translate3d(40vw, 20px, 0) rotate(2deg);
+  }
+  75% {
+    transform: translate3d(76vw, -6px, 0) rotate(-2deg);
+  }
+  100% {
+    transform: translate3d(112vw, 18px, 0) rotate(-3deg);
+  }
+}
+
+@keyframes xmas-santa-fly-compact {
+  0% {
+    transform: translate3d(-150px, 12px, 0) rotate(-3deg);
+  }
+  50% {
+    transform: translate3d(180px, -4px, 0) rotate(2deg);
+  }
+  100% {
+    transform: translate3d(560px, 10px, 0) rotate(-3deg);
+  }
+}
+
+@keyframes xmas-gift-drop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.4) rotate(-14deg);
+  }
+  2% {
+    opacity: 1;
+    transform: translate3d(8px, 28px, 0) scale(1) rotate(8deg);
+  }
+  9% {
+    opacity: 1;
+    transform: translate3d(-20px, 28vh, 0) scale(1.06) rotate(-11deg);
+  }
+  16% {
+    opacity: 1;
+    transform: translate3d(22px, 56vh, 0) scale(1.06) rotate(10deg);
+  }
+  23% {
+    opacity: 1;
+    transform: translate3d(-12px, 82vh, 0) scale(1.02) rotate(-6deg);
+  }
+  27% {
+    opacity: 0;
+    transform: translate3d(0, 92vh, 0) scale(0.84) rotate(4deg);
+  }
+  28%, 100% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.4);
+  }
+}
+
+@keyframes xmas-gift-drop-compact {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.4) rotate(-12deg);
+  }
+  4% {
+    opacity: 1;
+    transform: translate3d(4px, 10px, 0) scale(1) rotate(8deg);
+  }
+  18% {
+    opacity: 1;
+    transform: translate3d(-8px, 78px, 0) scale(1.02) rotate(-10deg);
+  }
+  32% {
+    opacity: 1;
+    transform: translate3d(8px, 152px, 0) scale(0.98) rotate(8deg);
+  }
+  38% {
+    opacity: 0;
+    transform: translate3d(0, 186px, 0) scale(0.82) rotate(0deg);
+  }
+  39%, 100% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.4);
+  }
+}
+
 .animate-gentle-pan {
   animation: gentle-pan-zoom 12s ease-out forwards;
 }
@@ -235,9 +375,67 @@
   transform-origin: center center;
 }
 
+.animate-xmas-twinkle {
+  animation: xmas-twinkle 2.4s ease-in-out infinite;
+}
+
+.animate-xmas-snow {
+  animation-name: xmas-snow-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
+.animate-xmas-snow-compact {
+  animation-name: xmas-snow-fall-compact;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
+.animate-xmas-star {
+  animation: xmas-star-glow 2.2s ease-in-out infinite;
+}
+
+.animate-xmas-santa {
+  animation: xmas-santa-fly 18s linear infinite;
+  will-change: transform;
+}
+
+.animate-xmas-santa-compact {
+  animation: xmas-santa-fly-compact 11s linear infinite;
+  will-change: transform;
+}
+
+.animate-xmas-gift-drop {
+  animation-name: xmas-gift-drop;
+  animation-duration: 18s;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+  opacity: 0;
+}
+
+.animate-xmas-gift-drop-compact {
+  animation-name: xmas-gift-drop-compact;
+  animation-duration: 11s;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+  opacity: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-gentle-pan,
-  .animate-new-sticker {
+  .animate-new-sticker,
+  .animate-xmas-twinkle,
+  .animate-xmas-snow,
+  .animate-xmas-snow-compact,
+  .animate-xmas-star,
+  .animate-xmas-santa,
+  .animate-xmas-santa-compact,
+  .animate-xmas-gift-drop,
+  .animate-xmas-gift-drop-compact {
     animation: none !important;
   }
 }

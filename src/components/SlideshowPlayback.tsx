@@ -9,8 +9,15 @@ import {
 } from '../data/slides';
 import { SlideImage } from './SlideImage';
 import { NewSticker } from './NewSticker';
+import { ChristmasFrame } from './ChristmasFrame';
 import { preloadCachedMedia } from '../utils/mediaCache';
-import { playHourlyChime, playTingChime } from '../utils/audio';
+import {
+  playHourlyChime,
+  playTingChime,
+  setBackgroundMusicVolume,
+  startJingleBellsMusic,
+  stopJingleBellsMusic,
+} from '../utils/audio';
 
 interface SlideshowPlaybackProps {
   slides: SlideItem[];
@@ -62,6 +69,32 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
     }, 1000);
     return () => window.clearInterval(timer);
   }, [settings.soundIntervalMinutes]);
+
+  const activeSlideIsVideo = isVideoSrc(activeSlide?.src, activeSlide?.mediaType);
+  const christmasFrameEnabled = settings.christmasFrameEnabled !== false;
+  const musicEnabled = settings.backgroundMusicEnabled !== false;
+  const musicVolume =
+    typeof settings.backgroundMusicVolume === 'number'
+      ? settings.backgroundMusicVolume
+      : 0.35;
+
+  useEffect(() => {
+    setBackgroundMusicVolume(musicVolume);
+  }, [musicVolume]);
+
+  useEffect(() => {
+    if (musicEnabled && !isPaused && !activeSlideIsVideo) {
+      startJingleBellsMusic(musicVolume);
+    } else {
+      stopJingleBellsMusic();
+    }
+  }, [musicEnabled, isPaused, activeSlideIsVideo, musicVolume]);
+
+  useEffect(() => {
+    return () => {
+      stopJingleBellsMusic();
+    };
+  }, []);
 
 
   const [isTransitioning, setIsTransitioning] = useState(false);
@@ -466,7 +499,7 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
             }}
             className={`w-full h-full ${fitClass} object-center`}
           />
-          {activeSlide.isNew && (
+          {activeSlide.isNew && !christmasFrameEnabled && (
             <div
               className={`absolute right-6 md:right-12 z-30 pointer-events-none ${
                 showDockNav ? 'bottom-20 md:bottom-24' : 'bottom-8 md:bottom-12'
@@ -477,6 +510,19 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
           )}
         </div>
       </div>
+
+      {/* Festive Christmas Decorative Frame Overlay */}
+      {christmasFrameEnabled && <ChristmasFrame animated={!isPaused} />}
+
+      {activeSlide.isNew && christmasFrameEnabled && (
+        <div
+          className={`absolute right-5 md:right-10 z-20 pointer-events-none ${
+            showDockNav ? 'bottom-36 md:bottom-48 lg:bottom-52' : 'bottom-32 md:bottom-44 lg:bottom-48'
+          }`}
+        >
+          <NewSticker className="w-24 md:w-32 lg:w-40 aspect-square" animated={!isPaused} />
+        </div>
+      )}
 
       {/* Top Safe-Zone: Logo (Left) & Standalone Permanent Time Overlay (Right) */}
       <header className="relative z-20 w-full px-6 md:px-tv-safe pt-gutter-lg flex items-center justify-between shrink-0 pointer-events-none">
@@ -625,6 +671,38 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
               shuffle
             </span>
             <span>{settings.shuffleOrder ? 'Shuffle' : 'Order'}</span>
+          </button>
+
+          {/* Jingle Bells Background Music Toggle */}
+          <button
+            type="button"
+            aria-pressed={musicEnabled}
+            aria-label={musicEnabled ? 'Mute Jingle Bells music' : 'Play Jingle Bells music'}
+            title={musicEnabled ? 'Jingle Bells: ON' : 'Jingle Bells: OFF'}
+            onClick={() => onUpdateSettings({ backgroundMusicEnabled: !musicEnabled })}
+            className={`shrink-0 inline-flex items-center justify-center w-8 h-8 rounded-full bg-dark-surface-container-high text-dark-on-surface transition-colors duration-focus-snap ease-focus-snap hover:border-dark-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary cursor-pointer ${
+              musicEnabled ? 'border border-dark-secondary text-dark-secondary' : 'border border-dark-outline-variant'
+            }`}
+          >
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+              {musicEnabled ? 'music_note' : 'music_off'}
+            </span>
+          </button>
+
+          {/* Christmas Item Frame Toggle */}
+          <button
+            type="button"
+            aria-pressed={christmasFrameEnabled}
+            aria-label={christmasFrameEnabled ? 'Hide Christmas frame' : 'Show Christmas frame'}
+            title={christmasFrameEnabled ? 'Christmas Frame: ON' : 'Christmas Frame: OFF'}
+            onClick={() => onUpdateSettings({ christmasFrameEnabled: !christmasFrameEnabled })}
+            className={`shrink-0 inline-flex items-center justify-center w-8 h-8 rounded-full bg-dark-surface-container-high text-dark-on-surface transition-colors duration-focus-snap ease-focus-snap hover:border-dark-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary cursor-pointer ${
+              christmasFrameEnabled ? 'border border-dark-secondary text-dark-secondary' : 'border border-dark-outline-variant'
+            }`}
+          >
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+              park
+            </span>
           </button>
 
           {/* Transition Settings */}

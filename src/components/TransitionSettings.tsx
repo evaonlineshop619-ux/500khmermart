@@ -8,7 +8,12 @@ import {
   TransitionStyle,
 } from '../data/slides';
 import { SlideImage } from './SlideImage';
-import { playHourlyChime } from '../utils/audio';
+import {
+  playHourlyChime,
+  setBackgroundMusicVolume,
+  startJingleBellsMusic,
+  stopJingleBellsMusic,
+} from '../utils/audio';
 
 interface TransitionSettingsProps {
   slides: SlideItem[];
@@ -80,11 +85,13 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
   const [previewIdx, setPreviewIdx] = useState(0);
   const [prevPreviewIdx, setPrevPreviewIdx] = useState<number | null>(null);
   const [isAnimatingPreview, setIsAnimatingPreview] = useState(false);
+  const [isPreviewingMusic, setIsPreviewingMusic] = useState(false);
   const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      stopJingleBellsMusic();
     };
   }, []);
 
@@ -116,7 +123,12 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
   const behaviorToggles: {
     key: keyof Pick<
       SlideshowSettings,
-      'fitPhoto' | 'continuousLoop' | 'autoHideControls' | 'showPlaque' | 'shuffleOrder'
+      | 'fitPhoto'
+      | 'continuousLoop'
+      | 'autoHideControls'
+      | 'showPlaque'
+      | 'shuffleOrder'
+      | 'christmasFrameEnabled'
     >;
     label: string;
     value: boolean;
@@ -145,6 +157,11 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
       key: 'showPlaque',
       label: 'Show title & location plaque',
       value: settings.showPlaque,
+    },
+    {
+      key: 'christmasFrameEnabled',
+      label: 'Show Christmas frame',
+      value: settings.christmasFrameEnabled !== false,
     },
   ];
 
@@ -316,6 +333,92 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
                   </span>
                 </button>
               ))}
+            </div>
+
+            <div className="flex flex-col gap-gutter-sm pt-gutter-md border-t border-dark-outline-variant mt-gutter-sm">
+              <span className="font-title text-title-md text-dark-on-surface">
+                Background Music (Jingle Bells)
+              </span>
+              <div className="flex flex-wrap items-center justify-between gap-4 p-3.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant">
+                <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[220px]">
+                  <button
+                    type="button"
+                    aria-pressed={settings.backgroundMusicEnabled !== false}
+                    onClick={() => {
+                      const nextEnabled = settings.backgroundMusicEnabled === false;
+                      onUpdateSettings({ backgroundMusicEnabled: nextEnabled });
+                      if (!nextEnabled) {
+                        stopJingleBellsMusic();
+                        setIsPreviewingMusic(false);
+                      }
+                    }}
+                    className={`shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-dark-surface-container-high text-dark-on-surface font-mono text-mono-md transition-colors duration-focus-snap hover:border-dark-primary cursor-pointer ${
+                      settings.backgroundMusicEnabled !== false
+                        ? 'border-2 border-dark-primary font-bold'
+                        : 'border border-dark-outline-variant'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-body-md text-dark-secondary" aria-hidden="true">
+                      {settings.backgroundMusicEnabled !== false ? 'music_note' : 'music_off'}
+                    </span>
+                    <span>{settings.backgroundMusicEnabled !== false ? 'ON' : 'OFF'}</span>
+                  </button>
+
+                  <label className="flex items-center gap-2.5 flex-1 min-w-[140px]">
+                    <span className="material-symbols-outlined text-body-md text-dark-on-surface-variant" aria-hidden="true">
+                      volume_down
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={Math.round(
+                        (typeof settings.backgroundMusicVolume === 'number'
+                          ? settings.backgroundMusicVolume
+                          : 0.35) * 100
+                      )}
+                      aria-label="Jingle Bells volume"
+                      onChange={(e) => {
+                        const vol = Number(e.target.value) / 100;
+                        setBackgroundMusicVolume(vol);
+                        onUpdateSettings({ backgroundMusicVolume: vol });
+                      }}
+                      className="flex-1 accent-dark-primary cursor-pointer"
+                    />
+                    <span className="font-mono text-mono-md text-dark-on-surface-variant tabular-nums w-10 text-right">
+                      {Math.round(
+                        (typeof settings.backgroundMusicVolume === 'number'
+                          ? settings.backgroundMusicVolume
+                          : 0.35) * 100
+                      )}%
+                    </span>
+                  </label>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isPreviewingMusic) {
+                      stopJingleBellsMusic();
+                      setIsPreviewingMusic(false);
+                    } else {
+                      const vol =
+                        typeof settings.backgroundMusicVolume === 'number'
+                          ? settings.backgroundMusicVolume
+                          : 0.35;
+                      startJingleBellsMusic(vol);
+                      setIsPreviewingMusic(true);
+                    }
+                  }}
+                  className="shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-dark-primary-container text-dark-on-primary-container font-label text-label-sm hover:bg-dark-primary hover:text-dark-on-primary transition-colors cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                    {isPreviewingMusic ? 'stop' : 'play_arrow'}
+                  </span>
+                  <span>{isPreviewingMusic ? 'Stop Preview' : 'Preview Song'}</span>
+                </button>
+              </div>
             </div>
 
             <div className="flex flex-col gap-gutter-sm pt-gutter-md border-t border-dark-outline-variant mt-gutter-sm">

@@ -17,6 +17,7 @@ import {
 } from '../data/supabaseSlides';
 import { SlideImage } from './SlideImage';
 import { NewSticker } from './NewSticker';
+import { ChristmasFrame } from './ChristmasFrame';
 
 interface AlbumBrowserProps {
   slides: SlideItem[];
@@ -880,14 +881,22 @@ export const AlbumBrowser: React.FC<AlbumBrowserProps> = ({
                 className={`w-full h-full ${previewFitClass}`}
               />
               {featuredSlide.isNew && (
-                <div className="absolute bottom-2.5 right-2.5 z-30 pointer-events-none">
+                <div
+                  className={`absolute right-2.5 z-30 pointer-events-none ${
+                    settings.christmasFrameEnabled !== false ? 'bottom-16' : 'bottom-2.5'
+                  }`}
+                >
                   <NewSticker className="w-16 h-auto" animated={isPreviewPlaying} />
                 </div>
               )}
             </div>
 
+            {settings.christmasFrameEnabled !== false && (
+              <ChristmasFrame animated={isPreviewPlaying} compact />
+            )}
+
             {/* Live Preview Overlay Controls */}
-            <div className="pointer-events-none absolute inset-x-0 top-0 p-2.5 flex items-center justify-between bg-gradient-to-b from-black/70 via-black/30 to-transparent">
+            <div className="pointer-events-none absolute inset-x-0 top-0 z-30 p-2.5 flex items-center justify-between bg-gradient-to-b from-black/70 via-black/30 to-transparent">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-dark-surface-container/90 border border-dark-outline-variant font-mono text-label-sm text-dark-on-surface tabular-nums">
                 <span
                   className={`w-1.5 h-1.5 rounded-full ${
