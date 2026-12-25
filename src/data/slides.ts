@@ -90,9 +90,6 @@ export interface SlideshowSettings {
   shuffleOrder: boolean;
   plaqueTheme: PlaqueColorTheme;
   soundIntervalMinutes: SoundIntervalMinutes;
-  backgroundMusicEnabled: boolean;
-  backgroundMusicVolume: number;
-  christmasFrameEnabled: boolean;
 }
 
 export const DEFAULT_SETTINGS: SlideshowSettings = {
@@ -106,9 +103,6 @@ export const DEFAULT_SETTINGS: SlideshowSettings = {
   shuffleOrder: true,
   plaqueTheme: 'navy',
   soundIntervalMinutes: 10,
-  backgroundMusicEnabled: true,
-  backgroundMusicVolume: 0.7,
-  christmasFrameEnabled: true,
 };
 
 export function createShuffledDeck(length: number, firstIndex?: number): number[] {
