@@ -230,6 +230,20 @@ export async function deleteSharedAudioFile(storagePath?: string | null): Promis
   await removeMediaByPath(storagePath);
 }
 
+export async function uploadSharedSoundImage(
+  file: File
+): Promise<{ url: string; storagePath: string }> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Please choose a valid image file (PNG, JPG, WebP, GIF).');
+  }
+  if (file.size > MAX_UPLOAD_BYTES) {
+    throw new Error('Image exceeds the upload size limit.');
+  }
+  const compressed = await compressImageFileForUpload(file);
+  const id = `promo-img-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  return uploadMediaAuto(compressed, id, 'public');
+}
+
 export interface CreateSupabaseSlideInput {
   file?: File;
   url?: string;
@@ -377,6 +391,9 @@ export interface SharedBackgroundSoundMeta {
   name?: string;
   volume?: number;
   intervalMinutes?: SoundIntervalMinutes;
+  popupImageUrl?: string;
+  popupImageStoragePath?: string;
+  popupImageName?: string;
   updatedAt: number;
 }
 
@@ -489,6 +506,12 @@ export async function fetchSharedSlideMeta(): Promise<{
             bs.intervalMinutes && validIntervals.includes(bs.intervalMinutes)
               ? bs.intervalMinutes
               : undefined,
+          popupImageUrl: typeof bs.popupImageUrl === 'string' ? bs.popupImageUrl : undefined,
+          popupImageStoragePath:
+            typeof bs.popupImageStoragePath === 'string'
+              ? bs.popupImageStoragePath
+              : undefined,
+          popupImageName: typeof bs.popupImageName === 'string' ? bs.popupImageName : undefined,
           updatedAt: typeof bs.updatedAt === 'number' ? bs.updatedAt : 0,
         };
       }

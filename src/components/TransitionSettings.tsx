@@ -20,7 +20,11 @@ import {
   loadCustomSound,
   validateCustomSoundFile,
 } from '../utils/soundStore';
-import { deleteSharedAudioFile, uploadSharedAudioFile } from '../data/supabaseSlides';
+import {
+  deleteSharedAudioFile,
+  uploadSharedAudioFile,
+  uploadSharedSoundImage,
+} from '../data/supabaseSlides';
 
 interface TransitionSettingsProps {
   slides: SlideItem[];
@@ -94,8 +98,10 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
   const [isAnimatingPreview, setIsAnimatingPreview] = useState(false);
   const timerRef = useRef<number | null>(null);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
+  const popupImageInputRef = useRef<HTMLInputElement | null>(null);
   const [isTestingSound, setIsTestingSound] = useState(false);
   const [isUploadingSound, setIsUploadingSound] = useState(false);
+  const [isUploadingPopupImage, setIsUploadingPopupImage] = useState(false);
   const [customSoundError, setCustomSoundError] = useState('');
   const [customSoundFileName, setCustomSoundFileName] = useState(settings.customSoundName || '');
 
@@ -205,6 +211,51 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
       customSoundUrl: '',
       customSoundStoragePath: '',
       backgroundSoundId: activeSoundId === 'custom' ? 'store_voice' : activeSoundId,
+    });
+  };
+
+  const handlePopupImagePick = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      setCustomSoundError('Please choose a valid image file (PNG, JPG, WebP, GIF).');
+      return;
+    }
+
+    try {
+      setCustomSoundError('');
+      setIsUploadingPopupImage(true);
+      const prevStoragePath = settings.soundPopupImageStoragePath;
+      const uploaded = await uploadSharedSoundImage(file);
+      if (prevStoragePath && prevStoragePath !== uploaded.storagePath) {
+        await deleteSharedAudioFile(prevStoragePath).catch(() => {});
+      }
+      onUpdateSettings({
+        soundPopupImageUrl: uploaded.url,
+        soundPopupImageStoragePath: uploaded.storagePath,
+        soundPopupImageName: file.name,
+      });
+    } catch (err) {
+      setCustomSoundError(
+        err instanceof Error ? err.message : 'Could not upload popup image. Please try again.'
+      );
+    } finally {
+      setIsUploadingPopupImage(false);
+    }
+  };
+
+  const handleRemovePopupImage = async () => {
+    setCustomSoundError('');
+    const prevStoragePath = settings.soundPopupImageStoragePath;
+    if (prevStoragePath) {
+      await deleteSharedAudioFile(prevStoragePath).catch(() => {});
+    }
+    onUpdateSettings({
+      soundPopupImageUrl: '',
+      soundPopupImageStoragePath: '',
+      soundPopupImageName: '',
     });
   };
 
@@ -571,6 +622,73 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
                   </span>
                 </label>
 
+                {/* Popup Image Shown With Sound */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-dark-outline-variant/60">
+                  <input
+                    ref={popupImageInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handlePopupImagePick}
+                    className="hidden"
+                  />
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    {settings.soundPopupImageUrl ? (
+                      <img
+                        src={settings.soundPopupImageUrl}
+                        alt="Sound popup preview"
+                        className="w-12 h-12 rounded-xs object-cover border border-dark-outline-variant shrink-0 bg-dark-surface-container-lowest"
+                      />
+                    ) : (
+                      <div className="w-12 h-12 rounded-xs border border-dashed border-dark-outline-variant shrink-0 flex items-center justify-center text-dark-on-surface-variant bg-dark-surface-container-high/50">
+                        <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                          image
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex flex-col min-w-0">
+                      <span className="font-label text-label-sm text-dark-on-surface">
+                        Popup Image (shows with sound)
+                      </span>
+                      <span className="font-mono text-label-sm text-dark-on-surface-variant truncate max-w-[200px]">
+                        {settings.soundPopupImageName || 'No image selected'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={isUploadingPopupImage}
+                      onClick={() => popupImageInputRef.current?.click()}
+                      className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant hover:border-dark-primary font-label text-label-sm transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+                    >
+                      <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                        {isUploadingPopupImage ? 'progress_activity' : 'add_photo_alternate'}
+                      </span>
+                      <span>
+                        {isUploadingPopupImage
+                          ? 'Uploading...'
+                          : settings.soundPopupImageUrl
+                          ? 'Change'
+                          : 'Upload Image'}
+                      </span>
+                    </button>
+                    {settings.soundPopupImageUrl && (
+                      <button
+                        type="button"
+                        aria-label="Remove popup image"
+                        title="Remove popup image"
+                        onClick={handleRemovePopupImage}
+                        className="shrink-0 inline-flex items-center justify-center w-8 h-8 rounded-full text-dark-on-surface-variant hover:text-dark-error hover:bg-dark-surface-container-highest transition-colors cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                          delete
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
                 {/* Interval Selector + Test Sound Button */}
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-dark-outline-variant/60">
                   <div className="flex flex-wrap items-center gap-2">
@@ -752,6 +870,29 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
           Changes apply to all {activeSlidesCount} slides in the active lobby loop
         </span>
       </footer>
+      {/* Test Sound Popup Image Preview Overlay */}
+      {isTestingSound && settings.soundPopupImageUrl && (
+        <div
+          role="dialog"
+          aria-label="Sound popup preview"
+          onClick={() => {
+            stopBackgroundSound();
+            setIsTestingSound(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-6 cursor-pointer"
+        >
+          <div className="relative max-w-2xl w-full flex flex-col items-center gap-3 animate-sound-popup">
+            <img
+              src={settings.soundPopupImageUrl}
+              alt="Promotion announcement"
+              className="max-h-[78vh] w-auto max-w-full rounded-lg border-2 border-[#FEAE01] shadow-2xl object-contain bg-black/40"
+            />
+            <span className="px-4 py-1.5 rounded-full bg-dark-surface-container/95 border border-dark-outline-variant font-label text-label-sm text-dark-on-surface">
+              Click anywhere to close preview
+            </span>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

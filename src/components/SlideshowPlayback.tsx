@@ -50,6 +50,26 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
   const [currentTime, setCurrentTime] = useState<Date>(() => new Date());
 
   const lastPlayedSoundKeyRef = useRef<string>('');
+  const [isSoundPopupVisible, setIsSoundPopupVisible] = useState(false);
+  const popupShownAtRef = useRef<number>(0);
+  const popupHideTimerRef = useRef<number | null>(null);
+  const popupMaxTimerRef = useRef<number | null>(null);
+
+  const clearPopupTimers = useCallback(() => {
+    if (popupHideTimerRef.current !== null) {
+      window.clearTimeout(popupHideTimerRef.current);
+      popupHideTimerRef.current = null;
+    }
+    if (popupMaxTimerRef.current !== null) {
+      window.clearTimeout(popupMaxTimerRef.current);
+      popupMaxTimerRef.current = null;
+    }
+  }, []);
+
+  const dismissSoundPopup = useCallback(() => {
+    clearPopupTimers();
+    setIsSoundPopupVisible(false);
+  }, [clearPopupTimers]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -65,6 +85,15 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
         lastPlayedSoundKeyRef.current !== minuteKey
       ) {
         lastPlayedSoundKeyRef.current = minuteKey;
+        const hasPopupImage = Boolean(settings.soundPopupImageUrl);
+        if (hasPopupImage) {
+          clearPopupTimers();
+          popupShownAtRef.current = Date.now();
+          setIsSoundPopupVisible(true);
+          popupMaxTimerRef.current = window.setTimeout(() => {
+            setIsSoundPopupVisible(false);
+          }, 60_000);
+        }
         void playBackgroundSound({
           soundId: settings.backgroundSoundId || 'custom',
           volume:
@@ -72,6 +101,21 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
               ? settings.backgroundSoundVolume
               : 1,
           customUrl: settings.customSoundUrl,
+          onEnded: () => {
+            if (!hasPopupImage) return;
+            const elapsed = Date.now() - popupShownAtRef.current;
+            const minDisplayMs = 6000;
+            if (elapsed >= minDisplayMs) {
+              dismissSoundPopup();
+            } else {
+              if (popupHideTimerRef.current !== null) {
+                window.clearTimeout(popupHideTimerRef.current);
+              }
+              popupHideTimerRef.current = window.setTimeout(() => {
+                dismissSoundPopup();
+              }, minDisplayMs - elapsed);
+            }
+          },
         });
       }
     }, 1000);
@@ -81,13 +125,17 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
     settings.backgroundSoundId,
     settings.backgroundSoundVolume,
     settings.customSoundUrl,
+    settings.soundPopupImageUrl,
+    clearPopupTimers,
+    dismissSoundPopup,
   ]);
 
   useEffect(() => {
     return () => {
+      clearPopupTimers();
       stopBackgroundSound();
     };
-  }, []);
+  }, [clearPopupTimers]);
 
 
   const [isTransitioning, setIsTransitioning] = useState(false);
@@ -700,6 +748,22 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
           style={{ width: `${progressPercent}%` }}
         />
       </div>
+
+      {/* Scheduled Sound Popup Image Overlay */}
+      {isSoundPopupVisible && settings.soundPopupImageUrl && (
+        <div
+          role="dialog"
+          aria-label="Scheduled announcement"
+          onClick={dismissSoundPopup}
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/65 backdrop-blur-sm p-6 cursor-pointer"
+        >
+          <img
+            src={settings.soundPopupImageUrl}
+            alt="Announcement"
+            className="max-h-[82vh] max-w-[90vw] w-auto rounded-lg border-2 border-[#FEAE01] shadow-2xl object-contain bg-black/30 animate-sound-popup"
+          />
+        </div>
+      )}
     </main>
   );
 };

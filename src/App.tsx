@@ -296,6 +296,18 @@ export default function App() {
               sharedSound.intervalMinutes !== undefined
                 ? sharedSound.intervalMinutes
                 : prev.soundIntervalMinutes;
+            const nextPopupUrl =
+              sharedSound.popupImageUrl !== undefined
+                ? sharedSound.popupImageUrl
+                : prev.soundPopupImageUrl;
+            const nextPopupPath =
+              sharedSound.popupImageStoragePath !== undefined
+                ? sharedSound.popupImageStoragePath
+                : prev.soundPopupImageStoragePath;
+            const nextPopupName =
+              sharedSound.popupImageName !== undefined
+                ? sharedSound.popupImageName
+                : prev.soundPopupImageName;
 
             if (
               prev.backgroundSoundId === nextSoundId &&
@@ -303,7 +315,10 @@ export default function App() {
               prev.customSoundStoragePath === nextPath &&
               prev.customSoundName === nextName &&
               prev.backgroundSoundVolume === nextVolume &&
-              prev.soundIntervalMinutes === nextInterval
+              prev.soundIntervalMinutes === nextInterval &&
+              prev.soundPopupImageUrl === nextPopupUrl &&
+              prev.soundPopupImageStoragePath === nextPopupPath &&
+              prev.soundPopupImageName === nextPopupName
             ) {
               return prev;
             }
@@ -315,6 +330,9 @@ export default function App() {
               customSoundName: nextName,
               backgroundSoundVolume: nextVolume,
               soundIntervalMinutes: nextInterval,
+              soundPopupImageUrl: nextPopupUrl,
+              soundPopupImageStoragePath: nextPopupPath,
+              soundPopupImageName: nextPopupName,
             };
             saveSettings(next);
             return next;
@@ -483,6 +501,14 @@ export default function App() {
                 typeof bs.volume === 'number' ? bs.volume : prev.backgroundSoundVolume,
               soundIntervalMinutes:
                 bs.intervalMinutes !== undefined ? bs.intervalMinutes : prev.soundIntervalMinutes,
+              soundPopupImageUrl:
+                bs.popupImageUrl !== undefined ? bs.popupImageUrl : prev.soundPopupImageUrl,
+              soundPopupImageStoragePath:
+                bs.popupImageStoragePath !== undefined
+                  ? bs.popupImageStoragePath
+                  : prev.soundPopupImageStoragePath,
+              soundPopupImageName:
+                bs.popupImageName !== undefined ? bs.popupImageName : prev.soundPopupImageName,
             };
             saveSettings(next);
             return next;
@@ -680,7 +706,10 @@ export default function App() {
         'soundIntervalMinutes' in patch ||
         'customSoundName' in patch ||
         'customSoundUrl' in patch ||
-        'customSoundStoragePath' in patch;
+        'customSoundStoragePath' in patch ||
+        'soundPopupImageUrl' in patch ||
+        'soundPopupImageStoragePath' in patch ||
+        'soundPopupImageName' in patch;
 
       setSettings((prev) => {
         const next = { ...prev, ...patch };
@@ -694,6 +723,9 @@ export default function App() {
             name: next.customSoundName || '',
             volume: next.backgroundSoundVolume,
             intervalMinutes: next.soundIntervalMinutes,
+            popupImageUrl: next.soundPopupImageUrl || '',
+            popupImageStoragePath: next.soundPopupImageStoragePath || '',
+            popupImageName: next.soundPopupImageName || '',
             updatedAt: Date.now(),
           };
           lastMetaWriteAtRef.current = payload.updatedAt;

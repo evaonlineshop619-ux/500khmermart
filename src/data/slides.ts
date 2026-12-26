@@ -107,6 +107,9 @@ export interface SlideshowSettings {
   customSoundName: string;
   customSoundUrl?: string;
   customSoundStoragePath?: string;
+  soundPopupImageUrl?: string;
+  soundPopupImageStoragePath?: string;
+  soundPopupImageName?: string;
 }
 
 export const DEFAULT_SETTINGS: SlideshowSettings = {
@@ -125,6 +128,9 @@ export const DEFAULT_SETTINGS: SlideshowSettings = {
   customSoundName: 'Promotion Mon - Fri.mp3',
   customSoundUrl: DEFAULT_PROMO_SOUND_URL,
   customSoundStoragePath: DEFAULT_PROMO_SOUND_STORAGE_PATH,
+  soundPopupImageUrl: '',
+  soundPopupImageStoragePath: '',
+  soundPopupImageName: '',
 };
 
 export function createShuffledDeck(length: number, firstIndex?: number): number[] {
