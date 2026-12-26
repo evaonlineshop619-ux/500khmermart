@@ -1,4 +1,4 @@
-import type { BackgroundSoundId } from '../data/slides';
+import { BackgroundSoundId, DEFAULT_PROMO_SOUND_URL } from '../data/slides';
 import { loadCustomSound } from './soundStore';
 
 export interface BackgroundSoundOption {
@@ -192,9 +192,10 @@ export function playTingChime(): void {
 export async function playBackgroundSound(options?: {
   soundId?: BackgroundSoundId;
   volume?: number;
+  customUrl?: string;
   onEnded?: () => void;
 }): Promise<boolean> {
-  const soundId: BackgroundSoundId = options?.soundId ?? 'store_voice';
+  const soundId: BackgroundSoundId = options?.soundId ?? 'custom';
   const volume = Math.max(0, Math.min(1, typeof options?.volume === 'number' ? options.volume : 1));
   const onEnded = options?.onEnded;
 
@@ -214,13 +215,19 @@ export async function playBackgroundSound(options?: {
   let createdObjectUrl: string | null = null;
 
   if (soundId === 'custom') {
-    const stored = await loadCustomSound();
-    if (stored?.blob) {
-      createdObjectUrl = URL.createObjectURL(stored.blob);
-      activeObjectUrl = createdObjectUrl;
-      src = createdObjectUrl;
+    const cloudUrl = (options?.customUrl || '').trim();
+    if (cloudUrl && /^https?:\/\//i.test(cloudUrl)) {
+      src = cloudUrl;
+    } else {
+      const stored = await loadCustomSound();
+      if (stored?.blob) {
+        createdObjectUrl = URL.createObjectURL(stored.blob);
+        activeObjectUrl = createdObjectUrl;
+        src = createdObjectUrl;
+      } else {
+        src = DEFAULT_PROMO_SOUND_URL || '/assets/aistudio/Promotion_Mon_-_Fri_ad9f5e09.mp3';
+      }
     }
-    // Fallback to default store voice if no custom file exists
   }
 
   try {

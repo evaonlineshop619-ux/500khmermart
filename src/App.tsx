@@ -27,7 +27,9 @@ import {
   OptimizeSlideResult,
   optimizeSupabaseSlideToWebp,
   rowToSlideItem,
+  saveSharedBackgroundSound,
   saveSharedSlideMetaEntries,
+  SharedBackgroundSoundMeta,
   SupabaseSlideRow,
   updateSupabaseSlideIsNew,
   updateSupabaseSlideRepeatCount,
@@ -212,6 +214,7 @@ export default function App() {
         | { action: 'repeats_sync'; repeats: Record<string, number> }
         | { action: 'new_badge'; slideId: string; isNew: boolean }
         | { action: 'new_badges_sync'; newIds: Record<string, boolean> }
+        | { action: 'sound_sync'; backgroundSound: SharedBackgroundSoundMeta }
         | { action: 'delete'; slideId: string }
         | { action: 'refresh' }
     ) => {
@@ -273,6 +276,50 @@ export default function App() {
           saveNewSlideIds(effectiveNewIds);
           return effectiveNewIds;
         });
+
+        const sharedSound = metaRes.meta.backgroundSound;
+        if (sharedSound) {
+          setSettings((prev) => {
+            const nextSoundId = sharedSound.soundId;
+            const nextUrl = sharedSound.url !== undefined ? sharedSound.url : prev.customSoundUrl;
+            const nextPath =
+              sharedSound.storagePath !== undefined
+                ? sharedSound.storagePath
+                : prev.customSoundStoragePath;
+            const nextName =
+              sharedSound.name !== undefined ? sharedSound.name : prev.customSoundName;
+            const nextVolume =
+              typeof sharedSound.volume === 'number'
+                ? sharedSound.volume
+                : prev.backgroundSoundVolume;
+            const nextInterval =
+              sharedSound.intervalMinutes !== undefined
+                ? sharedSound.intervalMinutes
+                : prev.soundIntervalMinutes;
+
+            if (
+              prev.backgroundSoundId === nextSoundId &&
+              prev.customSoundUrl === nextUrl &&
+              prev.customSoundStoragePath === nextPath &&
+              prev.customSoundName === nextName &&
+              prev.backgroundSoundVolume === nextVolume &&
+              prev.soundIntervalMinutes === nextInterval
+            ) {
+              return prev;
+            }
+            const next: SlideshowSettings = {
+              ...prev,
+              backgroundSoundId: nextSoundId,
+              customSoundUrl: nextUrl,
+              customSoundStoragePath: nextPath,
+              customSoundName: nextName,
+              backgroundSoundVolume: nextVolume,
+              soundIntervalMinutes: nextInterval,
+            };
+            saveSettings(next);
+            return next;
+          });
+        }
       }
 
       const merged = res.slides.map((s) => ({
@@ -346,6 +393,7 @@ export default function App() {
           | { action: 'repeats_sync'; repeats: Record<string, number> }
           | { action: 'new_badge'; slideId: string; isNew: boolean }
           | { action: 'new_badges_sync'; newIds: Record<string, boolean> }
+          | { action: 'sound_sync'; backgroundSound: SharedBackgroundSoundMeta }
           | { action: 'delete'; slideId: string }
           | { action: 'refresh' };
 
@@ -420,6 +468,25 @@ export default function App() {
               s.id === msg.slideId ? { ...s, isNew: flag } : s
             )
           );
+        } else if (msg.action === 'sound_sync' && msg.backgroundSound) {
+          const bs = msg.backgroundSound;
+          lastMetaWriteAtRef.current = Date.now();
+          setSettings((prev) => {
+            const next: SlideshowSettings = {
+              ...prev,
+              backgroundSoundId: bs.soundId,
+              customSoundUrl: bs.url !== undefined ? bs.url : prev.customSoundUrl,
+              customSoundStoragePath:
+                bs.storagePath !== undefined ? bs.storagePath : prev.customSoundStoragePath,
+              customSoundName: bs.name !== undefined ? bs.name : prev.customSoundName,
+              backgroundSoundVolume:
+                typeof bs.volume === 'number' ? bs.volume : prev.backgroundSoundVolume,
+              soundIntervalMinutes:
+                bs.intervalMinutes !== undefined ? bs.intervalMinutes : prev.soundIntervalMinutes,
+            };
+            saveSettings(next);
+            return next;
+          });
         } else if (
           msg.action === 'new_badges_sync' &&
           msg.newIds &&
@@ -595,13 +662,66 @@ export default function App() {
     await supabase.auth.signOut();
   }, []);
 
-  const handleUpdateSettings = useCallback((patch: Partial<SlideshowSettings>) => {
-    setSettings((prev) => {
-      const next = { ...prev, ...patch };
-      saveSettings(next);
-      return next;
-    });
+  const soundSyncTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (soundSyncTimerRef.current !== null) {
+        window.clearTimeout(soundSyncTimerRef.current);
+      }
+    };
   }, []);
+
+  const handleUpdateSettings = useCallback(
+    (patch: Partial<SlideshowSettings>) => {
+      const touchesSound =
+        'backgroundSoundId' in patch ||
+        'backgroundSoundVolume' in patch ||
+        'soundIntervalMinutes' in patch ||
+        'customSoundName' in patch ||
+        'customSoundUrl' in patch ||
+        'customSoundStoragePath' in patch;
+
+      setSettings((prev) => {
+        const next = { ...prev, ...patch };
+        saveSettings(next);
+
+        if (touchesSound) {
+          const payload: SharedBackgroundSoundMeta = {
+            soundId: next.backgroundSoundId,
+            url: next.customSoundUrl || '',
+            storagePath: next.customSoundStoragePath || '',
+            name: next.customSoundName || '',
+            volume: next.backgroundSoundVolume,
+            intervalMinutes: next.soundIntervalMinutes,
+            updatedAt: Date.now(),
+          };
+          lastMetaWriteAtRef.current = payload.updatedAt;
+          const isVolumeOnly =
+            Object.keys(patch).length === 1 && 'backgroundSoundVolume' in patch;
+
+          const flush = () => {
+            broadcastSlidesSync({ action: 'sound_sync', backgroundSound: payload });
+            saveSharedBackgroundSound(payload).catch(() => {});
+          };
+
+          if (soundSyncTimerRef.current !== null) {
+            window.clearTimeout(soundSyncTimerRef.current);
+            soundSyncTimerRef.current = null;
+          }
+
+          if (isVolumeOnly) {
+            soundSyncTimerRef.current = window.setTimeout(flush, 350);
+          } else {
+            flush();
+          }
+        }
+
+        return next;
+      });
+    },
+    [broadcastSlidesSync]
+  );
 
   const handleFilterChange = useCallback(
     (filter: CollectionCategory) => {

@@ -20,9 +20,21 @@ const ALLOWED_MIME_TO_EXT: Record<string, string> = {
   'video/webm': 'webm',
   'video/quicktime': 'mov',
   'video/ogg': 'ogv',
+  'audio/mpeg': 'mp3',
+  'audio/mp3': 'mp3',
+  'audio/wav': 'wav',
+  'audio/x-wav': 'wav',
+  'audio/wave': 'wav',
+  'audio/mp4': 'm4a',
+  'audio/x-m4a': 'm4a',
+  'audio/m4a': 'm4a',
+  'audio/ogg': 'ogg',
+  'audio/aac': 'aac',
+  'audio/flac': 'flac',
+  'audio/webm': 'webm',
 };
 
-const SAFE_DELETE_KEY_PATTERN = /^public\/slide-[a-zA-Z0-9_-]{4,80}\.(jpg|jpeg|png|webp|gif|avif|mp4|webm|mov|ogv)$/;
+const SAFE_DELETE_KEY_PATTERN = /^public\/slide-[a-zA-Z0-9_-]{4,80}\.(jpg|jpeg|png|webp|gif|avif|mp4|webm|mov|ogv|mp3|wav|m4a|ogg|aac|flac)$/;
 
 function cleanEnvValue(raw?: string): string {
   const trimmed = (raw || '').trim();

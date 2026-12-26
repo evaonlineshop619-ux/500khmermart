@@ -86,6 +86,11 @@ export type BackgroundSoundId =
   | 'golden_arpeggio'
   | 'custom';
 
+export const DEFAULT_PROMO_SOUND_URL =
+  'https://pub-c204c682f57040d0b52c9db77c369c2a.r2.dev/public/slide-1798272781678-a4dadb45118f.mp3';
+export const DEFAULT_PROMO_SOUND_STORAGE_PATH =
+  'r2:public/slide-1798272781678-a4dadb45118f.mp3';
+
 export interface SlideshowSettings {
   transitionStyle: TransitionStyle;
   intervalSeconds: SlideIntervalSeconds;
@@ -100,6 +105,8 @@ export interface SlideshowSettings {
   backgroundSoundId: BackgroundSoundId;
   backgroundSoundVolume: number;
   customSoundName: string;
+  customSoundUrl?: string;
+  customSoundStoragePath?: string;
 }
 
 export const DEFAULT_SETTINGS: SlideshowSettings = {
@@ -113,9 +120,11 @@ export const DEFAULT_SETTINGS: SlideshowSettings = {
   shuffleOrder: true,
   plaqueTheme: 'navy',
   soundIntervalMinutes: 5,
-  backgroundSoundId: 'store_voice',
+  backgroundSoundId: 'custom',
   backgroundSoundVolume: 1,
-  customSoundName: '',
+  customSoundName: 'Promotion Mon - Fri.mp3',
+  customSoundUrl: DEFAULT_PROMO_SOUND_URL,
+  customSoundStoragePath: DEFAULT_PROMO_SOUND_STORAGE_PATH,
 };
 
 export function createShuffledDeck(length: number, firstIndex?: number): number[] {

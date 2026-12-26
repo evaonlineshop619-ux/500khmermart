@@ -66,11 +66,12 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
       ) {
         lastPlayedSoundKeyRef.current = minuteKey;
         void playBackgroundSound({
-          soundId: settings.backgroundSoundId || 'store_voice',
+          soundId: settings.backgroundSoundId || 'custom',
           volume:
             typeof settings.backgroundSoundVolume === 'number'
               ? settings.backgroundSoundVolume
               : 1,
+          customUrl: settings.customSoundUrl,
         });
       }
     }, 1000);
@@ -79,6 +80,7 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
     settings.soundIntervalMinutes,
     settings.backgroundSoundId,
     settings.backgroundSoundVolume,
+    settings.customSoundUrl,
   ]);
 
   useEffect(() => {

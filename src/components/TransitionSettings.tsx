@@ -18,9 +18,9 @@ import {
 import {
   clearCustomSound,
   loadCustomSound,
-  saveCustomSoundFile,
   validateCustomSoundFile,
 } from '../utils/soundStore';
+import { deleteSharedAudioFile, uploadSharedAudioFile } from '../data/supabaseSlides';
 
 interface TransitionSettingsProps {
   slides: SlideItem[];
@@ -95,24 +95,27 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
   const timerRef = useRef<number | null>(null);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
   const [isTestingSound, setIsTestingSound] = useState(false);
+  const [isUploadingSound, setIsUploadingSound] = useState(false);
   const [customSoundError, setCustomSoundError] = useState('');
   const [customSoundFileName, setCustomSoundFileName] = useState(settings.customSoundName || '');
 
   useEffect(() => {
+    if (settings.customSoundName) {
+      setCustomSoundFileName(settings.customSoundName);
+    }
+  }, [settings.customSoundName]);
+
+  useEffect(() => {
+    if (settings.customSoundUrl || settings.customSoundName) return;
     let active = true;
     loadCustomSound().then((record) => {
-      if (!active) return;
-      const storedName = record?.name || '';
-      setCustomSoundFileName(storedName);
-      if (storedName && storedName !== settings.customSoundName) {
-        onUpdateSettings({ customSoundName: storedName });
-      }
+      if (!active || !record?.name) return;
+      setCustomSoundFileName(record.name);
     });
     return () => {
       active = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [settings.customSoundUrl, settings.customSoundName]);
 
   useEffect(() => {
     return () => {
@@ -121,7 +124,7 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
     };
   }, []);
 
-  const activeSoundId: BackgroundSoundId = settings.backgroundSoundId || 'store_voice';
+  const activeSoundId: BackgroundSoundId = settings.backgroundSoundId || 'custom';
   const activeSoundVolume =
     typeof settings.backgroundSoundVolume === 'number' ? settings.backgroundSoundVolume : 1;
 
@@ -136,6 +139,7 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
     const started = await playBackgroundSound({
       soundId: activeSoundId,
       volume: activeSoundVolume,
+      customUrl: settings.customSoundUrl,
       onEnded: () => setIsTestingSound(false),
     });
     if (!started) {
@@ -156,21 +160,33 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
 
     try {
       setCustomSoundError('');
-      const saved = await saveCustomSoundFile(file);
-      setCustomSoundFileName(saved.name);
+      setIsUploadingSound(true);
+      const prevStoragePath = settings.customSoundStoragePath;
+      const uploaded = await uploadSharedAudioFile(file);
+      if (prevStoragePath && prevStoragePath !== uploaded.storagePath) {
+        await deleteSharedAudioFile(prevStoragePath).catch(() => {});
+      }
+      setCustomSoundFileName(file.name);
       onUpdateSettings({
         backgroundSoundId: 'custom',
-        customSoundName: saved.name,
+        customSoundName: file.name,
+        customSoundUrl: uploaded.url,
+        customSoundStoragePath: uploaded.storagePath,
       });
       setIsTestingSound(true);
       const started = await playBackgroundSound({
         soundId: 'custom',
         volume: activeSoundVolume,
+        customUrl: uploaded.url,
         onEnded: () => setIsTestingSound(false),
       });
       if (!started) setIsTestingSound(false);
-    } catch {
-      setCustomSoundError('Could not save this audio file. Please try another file.');
+    } catch (err) {
+      setCustomSoundError(
+        err instanceof Error ? err.message : 'Could not upload this audio file. Please try again.'
+      );
+    } finally {
+      setIsUploadingSound(false);
     }
   };
 
@@ -178,10 +194,16 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
     stopBackgroundSound();
     setIsTestingSound(false);
     setCustomSoundError('');
+    const prevStoragePath = settings.customSoundStoragePath;
     await clearCustomSound();
+    if (prevStoragePath) {
+      await deleteSharedAudioFile(prevStoragePath).catch(() => {});
+    }
     setCustomSoundFileName('');
     onUpdateSettings({
       customSoundName: '',
+      customSoundUrl: '',
+      customSoundStoragePath: '',
       backgroundSoundId: activeSoundId === 'custom' ? 'store_voice' : activeSoundId,
     });
   };
@@ -476,13 +498,20 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
                   <div className="flex items-center gap-2 min-w-0 flex-1">
                     <button
                       type="button"
+                      disabled={isUploadingSound}
                       onClick={() => audioInputRef.current?.click()}
-                      className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant hover:border-dark-primary font-label text-label-sm transition-colors cursor-pointer"
+                      className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant hover:border-dark-primary font-label text-label-sm transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait"
                     >
                       <span className="material-symbols-outlined text-body-md" aria-hidden="true">
-                        upload
+                        {isUploadingSound ? 'progress_activity' : 'upload'}
                       </span>
-                      <span>{customSoundFileName ? 'Change Audio' : 'Upload Audio'}</span>
+                      <span>
+                        {isUploadingSound
+                          ? 'Uploading...'
+                          : customSoundFileName
+                          ? 'Change Audio'
+                          : 'Upload Audio'}
+                      </span>
                     </button>
                     {customSoundFileName ? (
                       <div className="flex items-center gap-1.5 min-w-0">

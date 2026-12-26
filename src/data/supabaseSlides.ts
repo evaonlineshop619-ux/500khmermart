@@ -1,9 +1,11 @@
 import {
+  BackgroundSoundId,
   clampNonEmpty,
   clampRepeatCount,
   isVideoSrc,
   SlideItem,
   SLIDE_CONSTRAINTS,
+  SoundIntervalMinutes,
 } from './slides';
 import { SUPABASE_BUCKET, supabase } from '../lib/supabase';
 import { compressImageFileForUpload } from '../utils/imageCompress';
@@ -189,6 +191,45 @@ async function removeMediaByPath(storagePath?: string | null): Promise<void> {
   await supabase.storage.from(SUPABASE_BUCKET).remove([storagePath]).catch(() => {});
 }
 
+export async function uploadSharedAudioFile(
+  file: File
+): Promise<{ url: string; storagePath: string }> {
+  const id = `audio-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  if (await isR2Configured()) {
+    return uploadFileToR2(file);
+  }
+  if (!supabase) {
+    throw new Error('Cloud storage is not configured.');
+  }
+  const rawExt = file.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const ext =
+    rawExt && ['mp3', 'wav', 'm4a', 'ogg', 'aac', 'flac', 'webm'].includes(rawExt)
+      ? rawExt
+      : 'mp3';
+  const storagePath = `public/_audio/${id}.${ext}`;
+  const { error: uploadError } = await supabase.storage
+    .from(SUPABASE_BUCKET)
+    .upload(storagePath, file, {
+      cacheControl: '31536000',
+      upsert: false,
+      contentType: file.type || 'audio/mpeg',
+    });
+  if (uploadError) {
+    throw new Error(`Audio upload failed: ${uploadError.message}`);
+  }
+  const { data: publicUrlData } = supabase.storage
+    .from(SUPABASE_BUCKET)
+    .getPublicUrl(storagePath);
+  return {
+    url: publicUrlData.publicUrl,
+    storagePath,
+  };
+}
+
+export async function deleteSharedAudioFile(storagePath?: string | null): Promise<void> {
+  await removeMediaByPath(storagePath);
+}
+
 export interface CreateSupabaseSlideInput {
   file?: File;
   url?: string;
@@ -329,9 +370,20 @@ export async function updateSupabaseSlideTitle(slideId: string, newTitle: string
   }
 }
 
+export interface SharedBackgroundSoundMeta {
+  soundId: BackgroundSoundId;
+  url?: string;
+  storagePath?: string;
+  name?: string;
+  volume?: number;
+  intervalMinutes?: SoundIntervalMinutes;
+  updatedAt: number;
+}
+
 export interface SharedSlideMeta {
   newBadges: Record<string, boolean>;
   repeats: Record<string, number>;
+  backgroundSound?: SharedBackgroundSoundMeta;
   updatedAt: number;
 }
 
@@ -412,10 +464,41 @@ export async function fetchSharedSlideMeta(): Promise<{
       }
     }
 
+    let backgroundSound: SharedBackgroundSoundMeta | undefined;
+    if (parsed.backgroundSound && typeof parsed.backgroundSound === 'object') {
+      const bs = parsed.backgroundSound as Partial<SharedBackgroundSoundMeta>;
+      const validIds: BackgroundSoundId[] = [
+        'store_voice',
+        'soft_chime',
+        'crystal_ding',
+        'golden_arpeggio',
+        'custom',
+      ];
+      if (bs.soundId && validIds.includes(bs.soundId)) {
+        const validIntervals: SoundIntervalMinutes[] = [5, 10, 15, 20, 30];
+        backgroundSound = {
+          soundId: bs.soundId,
+          url: typeof bs.url === 'string' ? bs.url : undefined,
+          storagePath: typeof bs.storagePath === 'string' ? bs.storagePath : undefined,
+          name: typeof bs.name === 'string' ? bs.name : undefined,
+          volume:
+            typeof bs.volume === 'number' && Number.isFinite(bs.volume)
+              ? Math.max(0, Math.min(1, bs.volume))
+              : undefined,
+          intervalMinutes:
+            bs.intervalMinutes && validIntervals.includes(bs.intervalMinutes)
+              ? bs.intervalMinutes
+              : undefined,
+          updatedAt: typeof bs.updatedAt === 'number' ? bs.updatedAt : 0,
+        };
+      }
+    }
+
     return {
       meta: {
         newBadges,
         repeats,
+        backgroundSound,
         updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0,
       },
       found: true,
@@ -461,6 +544,7 @@ export function saveSharedSlideMetaEntries(
     const nextMeta: SharedSlideMeta = {
       newBadges: nextNewBadges,
       repeats: nextRepeats,
+      ...(latest.meta.backgroundSound ? { backgroundSound: latest.meta.backgroundSound } : {}),
       updatedAt: Date.now(),
     };
 
@@ -478,6 +562,56 @@ export function saveSharedSlideMetaEntries(
 
     if (uploadError) {
       throw new Error(`Failed to sync sticker state: ${uploadError.message}`);
+    }
+
+    if (latest.fileNames.length > 0) {
+      const oldPaths = latest.fileNames.map((name) => `${META_FOLDER}/${name}`);
+      await supabase.storage.from(SUPABASE_BUCKET).remove(oldPaths).catch(() => {});
+    }
+
+    return nextMeta;
+  };
+
+  const result = metaWriteQueue.then(run, run);
+  metaWriteQueue = result.catch(() => null);
+  return result;
+}
+
+export function saveSharedBackgroundSound(
+  sound: SharedBackgroundSoundMeta
+): Promise<SharedSlideMeta | null> {
+  if (!supabase) {
+    return Promise.resolve(null);
+  }
+
+  const run = async (): Promise<SharedSlideMeta | null> => {
+    if (!supabase) return null;
+    const latest = await fetchSharedSlideMeta();
+    const now = Date.now();
+    const nextMeta: SharedSlideMeta = {
+      newBadges: { ...latest.meta.newBadges },
+      repeats: { ...latest.meta.repeats },
+      backgroundSound: {
+        ...sound,
+        updatedAt: now,
+      },
+      updatedAt: now,
+    };
+
+    const fileName = `state-${nextMeta.updatedAt}-${Math.random().toString(36).slice(2, 8)}.json`;
+    const filePath = `${META_FOLDER}/${fileName}`;
+    const blob = new Blob([JSON.stringify(nextMeta)], { type: 'application/json' });
+
+    const { error: uploadError } = await supabase.storage
+      .from(SUPABASE_BUCKET)
+      .upload(filePath, blob, {
+        cacheControl: '0',
+        upsert: false,
+        contentType: 'application/json',
+      });
+
+    if (uploadError) {
+      throw new Error(`Failed to sync background sound: ${uploadError.message}`);
     }
 
     if (latest.fileNames.length > 0) {
