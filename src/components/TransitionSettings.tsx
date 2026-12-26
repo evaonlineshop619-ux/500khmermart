@@ -1,14 +1,26 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  BackgroundSoundId,
   PlaqueColorTheme,
   SlideIntervalSeconds,
   SlideItem,
   SlideshowSettings,
+  SoundIntervalMinutes,
   TransitionSpeedMs,
   TransitionStyle,
 } from '../data/slides';
 import { SlideImage } from './SlideImage';
-import { playHourlyChime } from '../utils/audio';
+import {
+  BACKGROUND_SOUND_OPTIONS,
+  playBackgroundSound,
+  stopBackgroundSound,
+} from '../utils/audio';
+import {
+  clearCustomSound,
+  loadCustomSound,
+  saveCustomSoundFile,
+  validateCustomSoundFile,
+} from '../utils/soundStore';
 
 interface TransitionSettingsProps {
   slides: SlideItem[];
@@ -48,7 +60,7 @@ const TRANSITION_OPTIONS: {
 ];
 
 const INTERVAL_OPTIONS: SlideIntervalSeconds[] = [5, 8, 12, 20, 30];
-const SOUND_INTERVAL_OPTIONS: number[] = [5, 10, 15, 20, 30];
+const SOUND_INTERVAL_OPTIONS: SoundIntervalMinutes[] = [5, 10, 15, 20, 30];
 
 const SPEED_OPTIONS: { value: TransitionSpeedMs; label: string }[] = [
   { value: 300, label: 'Fast · 300ms' },
@@ -81,12 +93,98 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
   const [prevPreviewIdx, setPrevPreviewIdx] = useState<number | null>(null);
   const [isAnimatingPreview, setIsAnimatingPreview] = useState(false);
   const timerRef = useRef<number | null>(null);
+  const audioInputRef = useRef<HTMLInputElement | null>(null);
+  const [isTestingSound, setIsTestingSound] = useState(false);
+  const [customSoundError, setCustomSoundError] = useState('');
+  const [customSoundFileName, setCustomSoundFileName] = useState(settings.customSoundName || '');
+
+  useEffect(() => {
+    let active = true;
+    loadCustomSound().then((record) => {
+      if (!active) return;
+      const storedName = record?.name || '';
+      setCustomSoundFileName(storedName);
+      if (storedName && storedName !== settings.customSoundName) {
+        onUpdateSettings({ customSoundName: storedName });
+      }
+    });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     return () => {
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      stopBackgroundSound();
     };
   }, []);
+
+  const activeSoundId: BackgroundSoundId = settings.backgroundSoundId || 'store_voice';
+  const activeSoundVolume =
+    typeof settings.backgroundSoundVolume === 'number' ? settings.backgroundSoundVolume : 1;
+
+  const handleToggleTestSound = async () => {
+    if (isTestingSound) {
+      stopBackgroundSound();
+      setIsTestingSound(false);
+      return;
+    }
+    setCustomSoundError('');
+    setIsTestingSound(true);
+    const started = await playBackgroundSound({
+      soundId: activeSoundId,
+      volume: activeSoundVolume,
+      onEnded: () => setIsTestingSound(false),
+    });
+    if (!started) {
+      setIsTestingSound(false);
+    }
+  };
+
+  const handleCustomAudioPick = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    const validationError = validateCustomSoundFile(file);
+    if (validationError) {
+      setCustomSoundError(validationError);
+      return;
+    }
+
+    try {
+      setCustomSoundError('');
+      const saved = await saveCustomSoundFile(file);
+      setCustomSoundFileName(saved.name);
+      onUpdateSettings({
+        backgroundSoundId: 'custom',
+        customSoundName: saved.name,
+      });
+      setIsTestingSound(true);
+      const started = await playBackgroundSound({
+        soundId: 'custom',
+        volume: activeSoundVolume,
+        onEnded: () => setIsTestingSound(false),
+      });
+      if (!started) setIsTestingSound(false);
+    } catch {
+      setCustomSoundError('Could not save this audio file. Please try another file.');
+    }
+  };
+
+  const handleRemoveCustomAudio = async () => {
+    stopBackgroundSound();
+    setIsTestingSound(false);
+    setCustomSoundError('');
+    await clearCustomSound();
+    setCustomSoundFileName('');
+    onUpdateSettings({
+      customSoundName: '',
+      backgroundSoundId: activeSoundId === 'custom' ? 'store_voice' : activeSoundId,
+    });
+  };
 
   const triggerPreviewTest = () => {
     if (previewPool.length === 0) return;
@@ -319,41 +417,165 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
             </div>
 
             <div className="flex flex-col gap-gutter-sm pt-gutter-md border-t border-dark-outline-variant mt-gutter-sm">
-              <span className="font-title text-title-md text-dark-on-surface">
-                Background Sound Interval
-              </span>
-              <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-title text-title-md text-dark-on-surface">
+                  Background Sound
+                </span>
+                <span className="font-mono text-label-sm text-dark-secondary tabular-nums">
+                  Every {settings.soundIntervalMinutes || 5} min
+                </span>
+              </div>
+
+              <div className="flex flex-col gap-3.5 p-3.5 rounded-sm bg-dark-surface-container border border-dark-outline-variant">
+                {/* Sound Picker Pills */}
                 <div className="flex flex-wrap items-center gap-2">
-                  {SOUND_INTERVAL_OPTIONS.map((mins) => {
-                    const active = (settings.soundIntervalMinutes || 10) === mins;
+                  {BACKGROUND_SOUND_OPTIONS.map((option) => {
+                    const active = activeSoundId === option.id;
                     return (
                       <button
-                        key={mins}
+                        key={option.id}
                         type="button"
                         aria-pressed={active}
-                        onClick={() => onUpdateSettings({ soundIntervalMinutes: mins as any })}
-                        className={`shrink-0 px-3.5 py-1.5 rounded-full bg-dark-surface-container-high text-dark-on-surface font-mono text-mono-md tabular-nums transition-colors duration-focus-snap hover:border-dark-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary cursor-pointer ${
+                        title={option.description}
+                        onClick={() => {
+                          stopBackgroundSound();
+                          setIsTestingSound(false);
+                          setCustomSoundError('');
+                          onUpdateSettings({ backgroundSoundId: option.id });
+                          if (option.id === 'custom' && !customSoundFileName) {
+                            audioInputRef.current?.click();
+                          }
+                        }}
+                        className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-dark-surface-container-high text-dark-on-surface font-label text-label-sm transition-colors duration-focus-snap hover:border-dark-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary cursor-pointer ${
                           active
-                            ? 'border-2 border-dark-primary font-bold'
+                            ? 'border-2 border-dark-primary font-semibold'
                             : 'border border-dark-outline-variant'
                         }`}
                       >
-                        {mins}mn
+                        <span
+                          className="material-symbols-outlined text-body-md text-dark-secondary"
+                          aria-hidden="true"
+                        >
+                          {option.icon}
+                        </span>
+                        <span>{option.label}</span>
                       </button>
                     );
                   })}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => playHourlyChime()}
-                  className="shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-dark-primary-container text-dark-on-primary-container font-label text-label-sm hover:bg-dark-primary hover:text-dark-on-primary transition-colors cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-body-md" aria-hidden="true">
-                    volume_up
+                {/* Custom Audio Upload Row */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-dark-outline-variant/60">
+                  <input
+                    ref={audioInputRef}
+                    type="file"
+                    accept="audio/*,.mp3,.wav,.m4a,.ogg,.aac,.flac,.webm"
+                    onChange={handleCustomAudioPick}
+                    className="hidden"
+                  />
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => audioInputRef.current?.click()}
+                      className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant hover:border-dark-primary font-label text-label-sm transition-colors cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                        upload
+                      </span>
+                      <span>{customSoundFileName ? 'Change Audio' : 'Upload Audio'}</span>
+                    </button>
+                    {customSoundFileName ? (
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="font-mono text-label-sm text-dark-on-surface-variant truncate max-w-[200px]">
+                          {customSoundFileName}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label="Remove custom audio"
+                          title="Remove custom audio"
+                          onClick={handleRemoveCustomAudio}
+                          className="shrink-0 inline-flex items-center justify-center w-6 h-6 rounded-full text-dark-on-surface-variant hover:text-dark-error hover:bg-dark-surface-container-highest transition-colors cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                            close
+                          </span>
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="font-body text-label-sm text-dark-on-surface-variant">
+                        MP3, WAV, M4A, OGG (max 20 MB)
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {customSoundError && (
+                  <p className="font-body text-label-sm text-dark-error">{customSoundError}</p>
+                )}
+
+                {/* Volume Slider */}
+                <label className="flex items-center gap-2.5 pt-2 border-t border-dark-outline-variant/60">
+                  <span
+                    className="material-symbols-outlined text-body-md text-dark-on-surface-variant"
+                    aria-hidden="true"
+                  >
+                    {activeSoundVolume <= 0 ? 'volume_off' : activeSoundVolume < 0.5 ? 'volume_down' : 'volume_up'}
                   </span>
-                  <span>Test Sound</span>
-                </button>
+                  <span className="font-label text-label-sm text-dark-on-surface-variant shrink-0">
+                    Volume
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={Math.round(activeSoundVolume * 100)}
+                    aria-label="Background sound volume"
+                    onChange={(e) => {
+                      const vol = Number(e.target.value) / 100;
+                      onUpdateSettings({ backgroundSoundVolume: vol });
+                    }}
+                    className="flex-1 accent-dark-primary cursor-pointer"
+                  />
+                  <span className="font-mono text-mono-md text-dark-on-surface-variant tabular-nums w-11 text-right">
+                    {Math.round(activeSoundVolume * 100)}%
+                  </span>
+                </label>
+
+                {/* Interval Selector + Test Sound Button */}
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-dark-outline-variant/60">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {SOUND_INTERVAL_OPTIONS.map((mins) => {
+                      const active = (settings.soundIntervalMinutes || 5) === mins;
+                      return (
+                        <button
+                          key={mins}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => onUpdateSettings({ soundIntervalMinutes: mins })}
+                          className={`shrink-0 px-3.5 py-1.5 rounded-full bg-dark-surface-container-high text-dark-on-surface font-mono text-mono-md tabular-nums transition-colors duration-focus-snap hover:border-dark-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary cursor-pointer ${
+                            active
+                              ? 'border-2 border-dark-primary font-bold'
+                              : 'border border-dark-outline-variant'
+                          }`}
+                        >
+                          {mins}mn
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleToggleTestSound}
+                    className="shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-dark-primary-container text-dark-on-primary-container font-label text-label-sm hover:bg-dark-primary hover:text-dark-on-primary transition-colors cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                      {isTestingSound ? 'stop' : 'volume_up'}
+                    </span>
+                    <span>{isTestingSound ? 'Stop Sound' : 'Test Sound'}</span>
+                  </button>
+                </div>
               </div>
             </div>
 

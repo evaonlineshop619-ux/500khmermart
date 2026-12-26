@@ -10,7 +10,7 @@ import {
 import { SlideImage } from './SlideImage';
 import { NewSticker } from './NewSticker';
 import { preloadCachedMedia } from '../utils/mediaCache';
-import { playHourlyChime, playTingChime } from '../utils/audio';
+import { playBackgroundSound, playTingChime, stopBackgroundSound } from '../utils/audio';
 
 interface SlideshowPlaybackProps {
   slides: SlideItem[];
@@ -49,19 +49,43 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
   );
   const [currentTime, setCurrentTime] = useState<Date>(() => new Date());
 
+  const lastPlayedSoundKeyRef = useRef<string>('');
+
   useEffect(() => {
     const timer = window.setInterval(() => {
       const now = new Date();
       setCurrentTime(now);
       const totalMinutes = now.getHours() * 60 + now.getMinutes();
       const seconds = now.getSeconds();
-      const intervalMins = settings.soundIntervalMinutes || 10;
-      if (totalMinutes % intervalMins === 0 && seconds === 0) {
-        playHourlyChime();
+      const intervalMins = settings.soundIntervalMinutes || 5;
+      const minuteKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}-${now.getHours()}-${now.getMinutes()}`;
+      if (
+        totalMinutes % intervalMins === 0 &&
+        seconds === 0 &&
+        lastPlayedSoundKeyRef.current !== minuteKey
+      ) {
+        lastPlayedSoundKeyRef.current = minuteKey;
+        void playBackgroundSound({
+          soundId: settings.backgroundSoundId || 'store_voice',
+          volume:
+            typeof settings.backgroundSoundVolume === 'number'
+              ? settings.backgroundSoundVolume
+              : 1,
+        });
       }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [settings.soundIntervalMinutes]);
+  }, [
+    settings.soundIntervalMinutes,
+    settings.backgroundSoundId,
+    settings.backgroundSoundVolume,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      stopBackgroundSound();
+    };
+  }, []);
 
 
   const [isTransitioning, setIsTransitioning] = useState(false);
