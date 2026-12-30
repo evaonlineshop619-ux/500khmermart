@@ -91,9 +91,11 @@ export const DEFAULT_PROMO_SOUND_URL =
 export const DEFAULT_PROMO_SOUND_STORAGE_PATH =
   'r2:public/slide-1798272781678-a4dadb45118f.mp3';
 export const DEFAULT_PROMO_VIDEO_URL =
-  'https://pub-c204c682f57040d0b52c9db77c369c2a.r2.dev/public/slide-1798637890551-2587dc9146f0.mp4';
+  'https://tzucpzuvqegwozfozsdw.supabase.co/storage/v1/object/public/album-photos/public/promo-tv-1798640879120.mp4';
 export const DEFAULT_PROMO_VIDEO_STORAGE_PATH =
-  'r2:public/slide-1798637890551-2587dc9146f0.mp4';
+  'public/promo-tv-1798640879120.mp4';
+export const DEFAULT_PROMO_VIDEO_FALLBACK_URL =
+  'https://pub-c204c682f57040d0b52c9db77c369c2a.r2.dev/public/slide-1798640879435-514618964b4a.mp4';
 
 export interface SlideshowSettings {
   transitionStyle: TransitionStyle;

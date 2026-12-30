@@ -11,6 +11,7 @@ import { SlideImage } from './SlideImage';
 import { NewSticker } from './NewSticker';
 import { preloadCachedMedia } from '../utils/mediaCache';
 import { playBackgroundSound, playTingChime, stopBackgroundSound } from '../utils/audio';
+import { PromoVideoPlayer } from './PromoVideoPlayer';
 
 interface SlideshowPlaybackProps {
   slides: SlideItem[];
@@ -68,42 +69,11 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
 
   const popupMediaUrl = settings.soundPopupImageUrl || '';
   const isPopupVideo = Boolean(popupMediaUrl && isVideoSrc(popupMediaUrl));
-  const popupVideoRef = useRef<HTMLVideoElement | null>(null);
-  const [isPopupVideoMuted, setIsPopupVideoMuted] = useState(false);
 
   const dismissSoundPopup = useCallback(() => {
     clearPopupTimers();
-    if (popupVideoRef.current) {
-      try {
-        popupVideoRef.current.pause();
-      } catch {
-        // Ignore pause errors
-      }
-    }
-    setIsPopupVideoMuted(false);
     setIsSoundPopupVisible(false);
   }, [clearPopupTimers]);
-
-  const startPopupVideoPlayback = useCallback(() => {
-    const videoEl = popupVideoRef.current;
-    if (!videoEl) return;
-    const targetVol =
-      typeof settings.backgroundSoundVolume === 'number'
-        ? Math.max(0, Math.min(1, settings.backgroundSoundVolume))
-        : 1;
-    videoEl.volume = targetVol;
-    videoEl.muted = targetVol <= 0;
-    setIsPopupVideoMuted(targetVol <= 0);
-    const playPromise = videoEl.play();
-    if (playPromise && typeof playPromise.catch === 'function') {
-      playPromise.catch(() => {
-        // Smart TV browsers block unmuted autoplay before first click; retry muted so video is always visible
-        videoEl.muted = true;
-        setIsPopupVideoMuted(true);
-        videoEl.play().catch(() => {});
-      });
-    }
-  }, [settings.backgroundSoundVolume]);
 
   const triggerScheduledPopup = useCallback(() => {
     const hasPopupMedia = Boolean(popupMediaUrl);
@@ -113,7 +83,6 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
       stopBackgroundSound();
       clearPopupTimers();
       popupShownAtRef.current = Date.now();
-      setIsPopupVideoMuted(false);
       setIsSoundPopupVisible(true);
       // Safety cap so a stalled video never stays stuck forever
       popupMaxTimerRef.current = window.setTimeout(() => {
@@ -162,11 +131,6 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
     settings.backgroundSoundVolume,
     settings.customSoundUrl,
   ]);
-
-  useEffect(() => {
-    if (!isSoundPopupVisible || !isPopupVideo) return;
-    startPopupVideoPlayback();
-  }, [isSoundPopupVisible, isPopupVideo, startPopupVideoPlayback]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -446,6 +410,9 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isSoundPopupVisible && isPopupVideo) {
+        return;
+      }
       if (e.key === 'ArrowRight') {
         e.preventDefault();
         goNext();
@@ -468,13 +435,20 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
         toggleShuffle();
       } else if (e.key === 'Escape') {
         e.preventDefault();
-        onBrowseAlbums();
+        if (isSoundPopupVisible) {
+          dismissSoundPopup();
+        } else {
+          onBrowseAlbums();
+        }
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
+    isSoundPopupVisible,
+    isPopupVideo,
+    dismissSoundPopup,
     goNext,
     goPrev,
     togglePause,
@@ -506,8 +480,12 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
       onMouseMove={revealOsdTemporarily}
       className="group relative w-full min-h-screen bg-dark-surface-container-lowest overflow-hidden flex flex-col justify-between"
     >
-      {/* Full-Screen Centered 16:9 Photo Stage */}
-      <div className="absolute inset-0 z-10 w-full h-full flex items-center justify-center overflow-hidden">
+      {/* Full-Screen Centered 16:9 Photo Stage (hidden during promo video so Smart TV hardware decoder has exclusive compositor layer) */}
+      <div
+        className={`absolute inset-0 z-10 w-full h-full flex items-center justify-center overflow-hidden ${
+          isSoundPopupVisible && isPopupVideo ? 'hidden' : ''
+        }`}
+      >
         {/* Outgoing frame during transition */}
         {isTransitioning && prevSlide && settings.transitionStyle === 'Slide Push' && (
           <div
@@ -829,56 +807,31 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
 
       {/* Scheduled Promo Video or Popup Image Overlay */}
       {isSoundPopupVisible && popupMediaUrl && (
-        <div
-          role="dialog"
-          aria-label="Scheduled promotion"
-          onClick={() => {
-            if (isPopupVideo && isPopupVideoMuted && popupVideoRef.current) {
-              const targetVol =
-                typeof settings.backgroundSoundVolume === 'number'
-                  ? Math.max(0.1, Math.min(1, settings.backgroundSoundVolume))
-                  : 1;
-              popupVideoRef.current.muted = false;
-              popupVideoRef.current.volume = targetVol;
-              popupVideoRef.current.play().catch(() => {});
-              setIsPopupVideoMuted(false);
-              return;
+        isPopupVideo ? (
+          <PromoVideoPlayer
+            src={popupMediaUrl}
+            volume={
+              typeof settings.backgroundSoundVolume === 'number'
+                ? settings.backgroundSoundVolume
+                : 1
             }
-            dismissSoundPopup();
-          }}
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black/90 p-3 md:p-6 cursor-pointer"
-        >
-          {isPopupVideo ? (
-            <>
-              <div className="relative w-[94vw] max-w-6xl aspect-video max-h-[88vh] rounded-lg border-2 border-[#FEAE01] shadow-2xl bg-black overflow-hidden">
-                <video
-                  ref={popupVideoRef}
-                  src={popupMediaUrl}
-                  autoPlay
-                  playsInline
-                  preload="auto"
-                  onLoadedData={startPopupVideoPlayback}
-                  onEnded={dismissSoundPopup}
-                  className="w-full h-full object-contain bg-black"
-                />
-              </div>
-              {isPopupVideoMuted && (
-                <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-black/80 border border-[#FEAE01] text-white font-khmer text-sm">
-                  <span className="material-symbols-outlined text-base text-[#FEAE01]" aria-hidden="true">
-                    volume_off
-                  </span>
-                  <span>ចុចលើអេក្រង់ ឬ OK ដើម្បីបើកសម្លេង</span>
-                </div>
-              )}
-            </>
-          ) : (
+            onClose={dismissSoundPopup}
+            onEnded={dismissSoundPopup}
+          />
+        ) : (
+          <div
+            role="dialog"
+            aria-label="Scheduled promotion"
+            onClick={dismissSoundPopup}
+            className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black/90 p-3 md:p-6 cursor-pointer"
+          >
             <img
               src={popupMediaUrl}
               alt="Announcement"
               className="max-h-[82vh] max-w-[90vw] w-auto rounded-lg border-2 border-[#FEAE01] shadow-2xl object-contain bg-black/30 animate-sound-popup"
             />
-          )}
-        </div>
+          </div>
+        )
       )}
     </main>
   );

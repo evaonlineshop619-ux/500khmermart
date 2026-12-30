@@ -32,14 +32,14 @@ export const SlideImage: React.FC<SlideImageProps> = ({
   thumbnailMode = false,
 }) => {
   const isVideo = isVideoSrc(src, mediaType);
-  const canCache = isCacheableStorageImage(src) && !(isVideo && thumbnailMode);
+  const canCache = !isVideo && isCacheableStorageImage(src);
 
   const [inView, setInView] = useState(!thumbnailMode);
   const [activeSrc, setActiveSrc] = useState<string>(() => {
     if (canCache) {
       const cached = getSyncCachedMediaUrl(src);
       if (cached) return cached;
-      return isVideo ? src : '';
+      return '';
     }
     return src;
   });

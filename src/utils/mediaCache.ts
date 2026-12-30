@@ -58,7 +58,7 @@ export async function resolveCachedMediaUrl(
   src: string,
   options?: { isVideo?: boolean }
 ): Promise<string> {
-  if (!isCacheableStorageUrl(src)) {
+  if (options?.isVideo || !isCacheableStorageUrl(src)) {
     return src;
   }
 

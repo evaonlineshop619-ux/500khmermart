@@ -229,6 +229,87 @@ async function startServer() {
     }
   });
 
+  // Allowlisted same-origin byte-range media proxy fallback for Smart TVs with strict TLS/CORS video players
+  app.get('/api/media/video', async (req, res) => {
+    const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      res.status(400).json({ error: 'Invalid media URL.' });
+      return;
+    }
+
+    const r2PublicHost = (() => {
+      try {
+        const cfg = getR2Config();
+        return cfg.publicUrl ? new URL(cfg.publicUrl).hostname : '';
+      } catch {
+        return '';
+      }
+    })();
+
+    const allowedHosts = new Set(
+      [
+        'tzucpzuvqegwozfozsdw.supabase.co',
+        'pub-c204c682f57040d0b52c9db77c369c2a.r2.dev',
+        r2PublicHost,
+      ].filter(Boolean)
+    );
+
+    if (parsed.protocol !== 'https:' || !allowedHosts.has(parsed.hostname)) {
+      res.status(403).json({ error: 'Media host not allowed.' });
+      return;
+    }
+
+    try {
+      const upstreamHeaders: Record<string, string> = {};
+      if (typeof req.headers.range === 'string' && req.headers.range) {
+        upstreamHeaders.Range = req.headers.range;
+      }
+
+      const upstream = await fetch(parsed.toString(), {
+        headers: upstreamHeaders,
+      });
+
+      if (!upstream.ok && upstream.status !== 206) {
+        res.status(upstream.status).end();
+        return;
+      }
+
+      res.status(upstream.status);
+      const contentType = upstream.headers.get('content-type') || 'video/mp4';
+      const contentLength = upstream.headers.get('content-length');
+      const contentRange = upstream.headers.get('content-range');
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      if (contentLength) res.setHeader('Content-Length', contentLength);
+      if (contentRange) res.setHeader('Content-Range', contentRange);
+
+      if (!upstream.body) {
+        res.end();
+        return;
+      }
+
+      const { Readable } = await import('stream');
+      const nodeStream = Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]);
+      nodeStream.on('error', () => {
+        if (!res.headersSent) res.status(502).end();
+        else res.end();
+      });
+      req.on('close', () => {
+        nodeStream.destroy();
+      });
+      nodeStream.pipe(res);
+    } catch (err) {
+      console.error('Media proxy error:', err instanceof Error ? err.message : err);
+      if (!res.headersSent) {
+        res.status(502).json({ error: 'Failed to stream media.' });
+      }
+    }
+  });
+
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'API route not found.' });
   });

@@ -11,6 +11,7 @@ import {
   TransitionStyle,
 } from '../data/slides';
 import { SlideImage } from './SlideImage';
+import { PromoVideoPlayer } from './PromoVideoPlayer';
 import {
   BACKGROUND_SOUND_OPTIONS,
   playBackgroundSound,
@@ -136,20 +137,10 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
     typeof settings.backgroundSoundVolume === 'number' ? settings.backgroundSoundVolume : 1;
   const popupMediaUrl = settings.soundPopupImageUrl || '';
   const isPopupVideo = Boolean(popupMediaUrl && isVideoSrc(popupMediaUrl));
-  const testVideoRef = useRef<HTMLVideoElement | null>(null);
-
-  useEffect(() => {
-    if (testVideoRef.current) {
-      testVideoRef.current.volume = Math.max(0, Math.min(1, activeSoundVolume));
-    }
-  }, [activeSoundVolume, isTestingSound]);
 
   const handleToggleTestSound = async () => {
     if (isTestingSound) {
       stopBackgroundSound();
-      if (testVideoRef.current) {
-        testVideoRef.current.pause();
-      }
       setIsTestingSound(false);
       return;
     }
@@ -922,57 +913,48 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
       </footer>
       {/* Test Promo Video / Popup Image Preview Overlay */}
       {isTestingSound && popupMediaUrl && (
-        <div
-          role="dialog"
-          aria-label="Promo preview"
-          onClick={() => {
-            stopBackgroundSound();
-            if (testVideoRef.current) {
-              testVideoRef.current.pause();
-            }
-            setIsTestingSound(false);
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-6 cursor-pointer"
-        >
+        isPopupVideo ? (
+          <PromoVideoPlayer
+            src={popupMediaUrl}
+            volume={activeSoundVolume}
+            onClose={() => {
+              stopBackgroundSound();
+              setIsTestingSound(false);
+            }}
+            onEnded={() => setIsTestingSound(false)}
+          />
+        ) : (
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="relative max-w-4xl w-full flex flex-col items-center gap-3 animate-sound-popup cursor-default"
+            role="dialog"
+            aria-label="Promo preview"
+            onClick={() => {
+              stopBackgroundSound();
+              setIsTestingSound(false);
+            }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-6 cursor-pointer"
           >
-            {isPopupVideo ? (
-              <video
-                ref={testVideoRef}
-                src={popupMediaUrl}
-                autoPlay
-                playsInline
-                controls
-                onLoadedMetadata={(e) => {
-                  e.currentTarget.volume = Math.max(0, Math.min(1, activeSoundVolume));
-                }}
-                onEnded={() => setIsTestingSound(false)}
-                className="max-h-[78vh] w-full rounded-lg border-2 border-[#FEAE01] shadow-2xl object-contain bg-black"
-              />
-            ) : (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="relative max-w-4xl w-full flex flex-col items-center gap-3 animate-sound-popup cursor-default"
+            >
               <img
                 src={popupMediaUrl}
                 alt="Promotion announcement"
                 className="max-h-[78vh] w-auto max-w-full rounded-lg border-2 border-[#FEAE01] shadow-2xl object-contain bg-black/40"
               />
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                stopBackgroundSound();
-                if (testVideoRef.current) {
-                  testVideoRef.current.pause();
-                }
-                setIsTestingSound(false);
-              }}
-              className="px-4 py-1.5 rounded-full bg-dark-surface-container/95 border border-dark-outline-variant hover:border-dark-primary font-label text-label-sm text-dark-on-surface cursor-pointer"
-            >
-              Close Preview
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  stopBackgroundSound();
+                  setIsTestingSound(false);
+                }}
+                className="px-4 py-1.5 rounded-full bg-dark-surface-container/95 border border-dark-outline-variant hover:border-dark-primary font-label text-label-sm text-dark-on-surface cursor-pointer"
+              >
+                Close Preview
+              </button>
+            </div>
           </div>
-        </div>
+        )
       )}
     </div>
   );
