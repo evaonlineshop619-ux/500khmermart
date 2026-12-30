@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   BackgroundSoundId,
+  isVideoSrc,
   PlaqueColorTheme,
   SlideIntervalSeconds,
   SlideItem,
@@ -133,14 +134,31 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
   const activeSoundId: BackgroundSoundId = settings.backgroundSoundId || 'custom';
   const activeSoundVolume =
     typeof settings.backgroundSoundVolume === 'number' ? settings.backgroundSoundVolume : 1;
+  const popupMediaUrl = settings.soundPopupImageUrl || '';
+  const isPopupVideo = Boolean(popupMediaUrl && isVideoSrc(popupMediaUrl));
+  const testVideoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    if (testVideoRef.current) {
+      testVideoRef.current.volume = Math.max(0, Math.min(1, activeSoundVolume));
+    }
+  }, [activeSoundVolume, isTestingSound]);
 
   const handleToggleTestSound = async () => {
     if (isTestingSound) {
       stopBackgroundSound();
+      if (testVideoRef.current) {
+        testVideoRef.current.pause();
+      }
       setIsTestingSound(false);
       return;
     }
     setCustomSoundError('');
+    if (isPopupVideo) {
+      stopBackgroundSound();
+      setIsTestingSound(true);
+      return;
+    }
     setIsTestingSound(true);
     const started = await playBackgroundSound({
       soundId: activeSoundId,
@@ -219,8 +237,12 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
     event.target.value = '';
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
-      setCustomSoundError('Please choose a valid image file (PNG, JPG, WebP, GIF).');
+    const isImage = file.type.startsWith('image/');
+    const isVideo =
+      file.type.startsWith('video/') || /\.(mp4|webm|mov|m4v|ogv)$/i.test(file.name);
+
+    if (!isImage && !isVideo) {
+      setCustomSoundError('Please choose a valid video (MP4, WebM, MOV) or image file.');
       return;
     }
 
@@ -239,7 +261,7 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
       });
     } catch (err) {
       setCustomSoundError(
-        err instanceof Error ? err.message : 'Could not upload popup image. Please try again.'
+        err instanceof Error ? err.message : 'Could not upload popup media. Please try again.'
       );
     } finally {
       setIsUploadingPopupImage(false);
@@ -622,35 +644,57 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
                   </span>
                 </label>
 
-                {/* Popup Image Shown With Sound */}
+                {/* Popup Video or Image Shown On Schedule */}
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-dark-outline-variant/60">
                   <input
                     ref={popupImageInputRef}
                     type="file"
-                    accept="image/*"
+                    accept="image/*,video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v"
                     onChange={handlePopupImagePick}
                     className="hidden"
                   />
                   <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    {settings.soundPopupImageUrl ? (
-                      <img
-                        src={settings.soundPopupImageUrl}
-                        alt="Sound popup preview"
-                        className="w-12 h-12 rounded-xs object-cover border border-dark-outline-variant shrink-0 bg-dark-surface-container-lowest"
-                      />
+                    {popupMediaUrl ? (
+                      isPopupVideo ? (
+                        <div className="relative w-16 h-12 rounded-xs overflow-hidden border border-dark-primary/70 shrink-0 bg-dark-surface-container-lowest">
+                          <video
+                            src={popupMediaUrl}
+                            muted
+                            playsInline
+                            preload="metadata"
+                            className="w-full h-full object-cover"
+                          />
+                          <span className="absolute inset-0 flex items-center justify-center bg-black/35">
+                            <span
+                              className="material-symbols-outlined text-title-md text-white drop-shadow"
+                              aria-hidden="true"
+                            >
+                              play_circle
+                            </span>
+                          </span>
+                        </div>
+                      ) : (
+                        <img
+                          src={popupMediaUrl}
+                          alt="Sound popup preview"
+                          className="w-12 h-12 rounded-xs object-cover border border-dark-outline-variant shrink-0 bg-dark-surface-container-lowest"
+                        />
+                      )
                     ) : (
                       <div className="w-12 h-12 rounded-xs border border-dashed border-dark-outline-variant shrink-0 flex items-center justify-center text-dark-on-surface-variant bg-dark-surface-container-high/50">
                         <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                          image
+                          video_library
                         </span>
                       </div>
                     )}
                     <div className="flex flex-col min-w-0">
                       <span className="font-label text-label-sm text-dark-on-surface">
-                        Popup Image (shows with sound)
+                        {isPopupVideo
+                          ? 'Promo Video (uses video audio)'
+                          : 'Promo Video / Image (with sound)'}
                       </span>
-                      <span className="font-mono text-label-sm text-dark-on-surface-variant truncate max-w-[200px]">
-                        {settings.soundPopupImageName || 'No image selected'}
+                      <span className="font-mono text-label-sm text-dark-on-surface-variant truncate max-w-[220px]">
+                        {settings.soundPopupImageName || 'No video or image selected'}
                       </span>
                     </div>
                   </div>
@@ -663,21 +707,21 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
                       className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant hover:border-dark-primary font-label text-label-sm transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait"
                     >
                       <span className="material-symbols-outlined text-body-md" aria-hidden="true">
-                        {isUploadingPopupImage ? 'progress_activity' : 'add_photo_alternate'}
+                        {isUploadingPopupImage ? 'progress_activity' : 'video_call'}
                       </span>
                       <span>
                         {isUploadingPopupImage
                           ? 'Uploading...'
-                          : settings.soundPopupImageUrl
+                          : popupMediaUrl
                           ? 'Change'
-                          : 'Upload Image'}
+                          : 'Upload Video / Image'}
                       </span>
                     </button>
-                    {settings.soundPopupImageUrl && (
+                    {popupMediaUrl && (
                       <button
                         type="button"
-                        aria-label="Remove popup image"
-                        title="Remove popup image"
+                        aria-label="Remove promo video or image"
+                        title="Remove promo video or image"
                         onClick={handleRemovePopupImage}
                         className="shrink-0 inline-flex items-center justify-center w-8 h-8 rounded-full text-dark-on-surface-variant hover:text-dark-error hover:bg-dark-surface-container-highest transition-colors cursor-pointer"
                       >
@@ -718,9 +762,15 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
                     className="shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-dark-primary-container text-dark-on-primary-container font-label text-label-sm hover:bg-dark-primary hover:text-dark-on-primary transition-colors cursor-pointer"
                   >
                     <span className="material-symbols-outlined text-body-md" aria-hidden="true">
-                      {isTestingSound ? 'stop' : 'volume_up'}
+                      {isTestingSound ? 'stop' : isPopupVideo ? 'smart_display' : 'volume_up'}
                     </span>
-                    <span>{isTestingSound ? 'Stop Sound' : 'Test Sound'}</span>
+                    <span>
+                      {isTestingSound
+                        ? 'Stop Preview'
+                        : isPopupVideo
+                        ? 'Test Promo Video'
+                        : 'Test Sound'}
+                    </span>
                   </button>
                 </div>
               </div>
@@ -870,26 +920,57 @@ export const TransitionSettings: React.FC<TransitionSettingsProps> = ({
           Changes apply to all {activeSlidesCount} slides in the active lobby loop
         </span>
       </footer>
-      {/* Test Sound Popup Image Preview Overlay */}
-      {isTestingSound && settings.soundPopupImageUrl && (
+      {/* Test Promo Video / Popup Image Preview Overlay */}
+      {isTestingSound && popupMediaUrl && (
         <div
           role="dialog"
-          aria-label="Sound popup preview"
+          aria-label="Promo preview"
           onClick={() => {
             stopBackgroundSound();
+            if (testVideoRef.current) {
+              testVideoRef.current.pause();
+            }
             setIsTestingSound(false);
           }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-6 cursor-pointer"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-6 cursor-pointer"
         >
-          <div className="relative max-w-2xl w-full flex flex-col items-center gap-3 animate-sound-popup">
-            <img
-              src={settings.soundPopupImageUrl}
-              alt="Promotion announcement"
-              className="max-h-[78vh] w-auto max-w-full rounded-lg border-2 border-[#FEAE01] shadow-2xl object-contain bg-black/40"
-            />
-            <span className="px-4 py-1.5 rounded-full bg-dark-surface-container/95 border border-dark-outline-variant font-label text-label-sm text-dark-on-surface">
-              Click anywhere to close preview
-            </span>
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative max-w-4xl w-full flex flex-col items-center gap-3 animate-sound-popup cursor-default"
+          >
+            {isPopupVideo ? (
+              <video
+                ref={testVideoRef}
+                src={popupMediaUrl}
+                autoPlay
+                playsInline
+                controls
+                onLoadedMetadata={(e) => {
+                  e.currentTarget.volume = Math.max(0, Math.min(1, activeSoundVolume));
+                }}
+                onEnded={() => setIsTestingSound(false)}
+                className="max-h-[78vh] w-full rounded-lg border-2 border-[#FEAE01] shadow-2xl object-contain bg-black"
+              />
+            ) : (
+              <img
+                src={popupMediaUrl}
+                alt="Promotion announcement"
+                className="max-h-[78vh] w-auto max-w-full rounded-lg border-2 border-[#FEAE01] shadow-2xl object-contain bg-black/40"
+              />
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                stopBackgroundSound();
+                if (testVideoRef.current) {
+                  testVideoRef.current.pause();
+                }
+                setIsTestingSound(false);
+              }}
+              className="px-4 py-1.5 rounded-full bg-dark-surface-container/95 border border-dark-outline-variant hover:border-dark-primary font-label text-label-sm text-dark-on-surface cursor-pointer"
+            >
+              Close Preview
+            </button>
           </div>
         </div>
       )}

@@ -90,6 +90,10 @@ export const DEFAULT_PROMO_SOUND_URL =
   'https://pub-c204c682f57040d0b52c9db77c369c2a.r2.dev/public/slide-1798272781678-a4dadb45118f.mp3';
 export const DEFAULT_PROMO_SOUND_STORAGE_PATH =
   'r2:public/slide-1798272781678-a4dadb45118f.mp3';
+export const DEFAULT_PROMO_VIDEO_URL =
+  'https://pub-c204c682f57040d0b52c9db77c369c2a.r2.dev/public/slide-1798607444335-b6f122a5fcd6.mp4';
+export const DEFAULT_PROMO_VIDEO_STORAGE_PATH =
+  'r2:public/slide-1798607444335-b6f122a5fcd6.mp4';
 
 export interface SlideshowSettings {
   transitionStyle: TransitionStyle;
@@ -128,9 +132,9 @@ export const DEFAULT_SETTINGS: SlideshowSettings = {
   customSoundName: 'Promotion Mon - Fri.mp3',
   customSoundUrl: DEFAULT_PROMO_SOUND_URL,
   customSoundStoragePath: DEFAULT_PROMO_SOUND_STORAGE_PATH,
-  soundPopupImageUrl: '',
-  soundPopupImageStoragePath: '',
-  soundPopupImageName: '',
+  soundPopupImageUrl: DEFAULT_PROMO_VIDEO_URL,
+  soundPopupImageStoragePath: DEFAULT_PROMO_VIDEO_STORAGE_PATH,
+  soundPopupImageName: 'tuesday-luck-16x9-final.mp4',
 };
 
 export function createShuffledDeck(length: number, firstIndex?: number): number[] {

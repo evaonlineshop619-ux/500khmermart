@@ -7,7 +7,7 @@ import multer from 'multer';
 import { DeleteObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 
 const PORT = Number(process.env.PORT || 3000);
-const MAX_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB limit
+const MAX_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB limit
 
 const ALLOWED_MIME_TO_EXT: Record<string, string> = {
   'image/jpeg': 'jpg',

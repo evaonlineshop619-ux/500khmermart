@@ -66,10 +66,44 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
     }
   }, []);
 
+  const popupMediaUrl = settings.soundPopupImageUrl || '';
+  const isPopupVideo = Boolean(popupMediaUrl && isVideoSrc(popupMediaUrl));
+  const popupVideoRef = useRef<HTMLVideoElement | null>(null);
+
   const dismissSoundPopup = useCallback(() => {
     clearPopupTimers();
+    if (popupVideoRef.current) {
+      try {
+        popupVideoRef.current.pause();
+      } catch {
+        // Ignore pause errors
+      }
+    }
     setIsSoundPopupVisible(false);
   }, [clearPopupTimers]);
+
+  useEffect(() => {
+    if (!isSoundPopupVisible || !isPopupVideo) return;
+    const videoEl = popupVideoRef.current;
+    if (!videoEl) return;
+    const targetVol =
+      typeof settings.backgroundSoundVolume === 'number'
+        ? Math.max(0, Math.min(1, settings.backgroundSoundVolume))
+        : 1;
+    videoEl.volume = targetVol;
+    videoEl.muted = targetVol <= 0;
+    videoEl.currentTime = 0;
+    const playPromise = videoEl.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(() => {
+        // Fallback if browser blocks unmuted autoplay prior to user interaction
+        videoEl.muted = true;
+        videoEl.play().catch(() => {
+          dismissSoundPopup();
+        });
+      });
+    }
+  }, [isSoundPopupVisible, isPopupVideo, settings.backgroundSoundVolume, dismissSoundPopup]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -85,8 +119,22 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
         lastPlayedSoundKeyRef.current !== minuteKey
       ) {
         lastPlayedSoundKeyRef.current = minuteKey;
-        const hasPopupImage = Boolean(settings.soundPopupImageUrl);
-        if (hasPopupImage) {
+        const hasPopupMedia = Boolean(popupMediaUrl);
+
+        if (hasPopupMedia && isPopupVideo) {
+          // Use the video's own built-in audio instead of playing a separate background track
+          stopBackgroundSound();
+          clearPopupTimers();
+          popupShownAtRef.current = Date.now();
+          setIsSoundPopupVisible(true);
+          // Safety cap so a stalled video never stays stuck forever
+          popupMaxTimerRef.current = window.setTimeout(() => {
+            dismissSoundPopup();
+          }, 10 * 60_000);
+          return;
+        }
+
+        if (hasPopupMedia) {
           clearPopupTimers();
           popupShownAtRef.current = Date.now();
           setIsSoundPopupVisible(true);
@@ -102,7 +150,7 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
               : 1,
           customUrl: settings.customSoundUrl,
           onEnded: () => {
-            if (!hasPopupImage) return;
+            if (!hasPopupMedia) return;
             const elapsed = Date.now() - popupShownAtRef.current;
             const minDisplayMs = 6000;
             if (elapsed >= minDisplayMs) {
@@ -125,7 +173,8 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
     settings.backgroundSoundId,
     settings.backgroundSoundVolume,
     settings.customSoundUrl,
-    settings.soundPopupImageUrl,
+    popupMediaUrl,
+    isPopupVideo,
     clearPopupTimers,
     dismissSoundPopup,
   ]);
@@ -351,12 +400,12 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
   const isActiveVideo = isVideoSrc(activeSlide?.src, activeSlide?.mediaType);
 
   useEffect(() => {
-    if (isPaused || slides.length <= 1 || isActiveVideo) return;
+    if (isPaused || isSoundPopupVisible || slides.length <= 1 || isActiveVideo) return;
     const timer = window.setInterval(() => {
       goNext();
     }, settings.intervalSeconds * 1000);
     return () => window.clearInterval(timer);
-  }, [isPaused, slides.length, isActiveVideo, settings.intervalSeconds, goNext]);
+  }, [isPaused, isSoundPopupVisible, slides.length, isActiveVideo, settings.intervalSeconds, goNext]);
 
   const togglePause = useCallback(() => {
     setIsPaused((prev) => !prev);
@@ -532,7 +581,7 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
             alt={activeSlide.title}
             title={activeSlide.title}
             location={activeSlide.location}
-            isPaused={isPaused}
+            isPaused={isPaused || isSoundPopupVisible}
             onEnded={() => {
               if (isVideoSrc(activeSlide.src, activeSlide.mediaType)) {
                 goNext();
@@ -749,19 +798,31 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
         />
       </div>
 
-      {/* Scheduled Sound Popup Image Overlay */}
-      {isSoundPopupVisible && settings.soundPopupImageUrl && (
+      {/* Scheduled Promo Video or Popup Image Overlay */}
+      {isSoundPopupVisible && popupMediaUrl && (
         <div
           role="dialog"
-          aria-label="Scheduled announcement"
+          aria-label="Scheduled promotion"
           onClick={dismissSoundPopup}
-          className="fixed inset-0 z-40 flex items-center justify-center bg-black/65 backdrop-blur-sm p-6 cursor-pointer"
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 md:p-6 cursor-pointer"
         >
-          <img
-            src={settings.soundPopupImageUrl}
-            alt="Announcement"
-            className="max-h-[82vh] max-w-[90vw] w-auto rounded-lg border-2 border-[#FEAE01] shadow-2xl object-contain bg-black/30 animate-sound-popup"
-          />
+          {isPopupVideo ? (
+            <video
+              ref={popupVideoRef}
+              src={popupMediaUrl}
+              autoPlay
+              playsInline
+              onEnded={dismissSoundPopup}
+              onError={dismissSoundPopup}
+              className="max-h-[90vh] max-w-[94vw] w-full rounded-lg border-2 border-[#FEAE01] shadow-2xl object-contain bg-black animate-sound-popup"
+            />
+          ) : (
+            <img
+              src={popupMediaUrl}
+              alt="Announcement"
+              className="max-h-[82vh] max-w-[90vw] w-auto rounded-lg border-2 border-[#FEAE01] shadow-2xl object-contain bg-black/30 animate-sound-popup"
+            />
+          )}
         </div>
       )}
     </main>

@@ -233,15 +233,18 @@ export async function deleteSharedAudioFile(storagePath?: string | null): Promis
 export async function uploadSharedSoundImage(
   file: File
 ): Promise<{ url: string; storagePath: string }> {
-  if (!file.type.startsWith('image/')) {
-    throw new Error('Please choose a valid image file (PNG, JPG, WebP, GIF).');
+  const isImage = file.type.startsWith('image/');
+  const isVideo =
+    file.type.startsWith('video/') || /\.(mp4|webm|mov|m4v|ogv)$/i.test(file.name);
+  if (!isImage && !isVideo) {
+    throw new Error('Please choose a valid video (MP4, WebM, MOV) or image file.');
   }
   if (file.size > MAX_UPLOAD_BYTES) {
-    throw new Error('Image exceeds the upload size limit.');
+    throw new Error('File exceeds the 100 MB upload limit.');
   }
-  const compressed = await compressImageFileForUpload(file);
-  const id = `promo-img-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  return uploadMediaAuto(compressed, id, 'public');
+  const fileToUpload = isImage ? await compressImageFileForUpload(file) : file;
+  const id = `promo-media-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  return uploadMediaAuto(fileToUpload, id, 'public');
 }
 
 export interface CreateSupabaseSlideInput {
