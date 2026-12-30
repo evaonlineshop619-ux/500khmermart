@@ -109,12 +109,19 @@ export const SlideImage: React.FC<SlideImageProps> = ({
 
   useEffect(() => {
     if (thumbnailMode || !videoRef.current || !isVideo) return;
+    const videoEl = videoRef.current;
     if (isPaused) {
-      videoRef.current.pause();
+      videoEl.pause();
     } else {
-      videoRef.current.play().catch(() => {});
+      const p = videoEl.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {
+          videoEl.muted = true;
+          videoEl.play().catch(() => {});
+        });
+      }
     }
-  }, [isPaused, isVideo, thumbnailMode]);
+  }, [isPaused, isVideo, thumbnailMode, activeSrc]);
 
   const handleError = () => {
     if (activeSrc.endsWith('=s0')) {

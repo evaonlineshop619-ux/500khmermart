@@ -69,6 +69,7 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
   const popupMediaUrl = settings.soundPopupImageUrl || '';
   const isPopupVideo = Boolean(popupMediaUrl && isVideoSrc(popupMediaUrl));
   const popupVideoRef = useRef<HTMLVideoElement | null>(null);
+  const [isPopupVideoMuted, setIsPopupVideoMuted] = useState(false);
 
   const dismissSoundPopup = useCallback(() => {
     clearPopupTimers();
@@ -79,11 +80,11 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
         // Ignore pause errors
       }
     }
+    setIsPopupVideoMuted(false);
     setIsSoundPopupVisible(false);
   }, [clearPopupTimers]);
 
-  useEffect(() => {
-    if (!isSoundPopupVisible || !isPopupVideo) return;
+  const startPopupVideoPlayback = useCallback(() => {
     const videoEl = popupVideoRef.current;
     if (!videoEl) return;
     const targetVol =
@@ -92,18 +93,80 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
         : 1;
     videoEl.volume = targetVol;
     videoEl.muted = targetVol <= 0;
-    videoEl.currentTime = 0;
+    setIsPopupVideoMuted(targetVol <= 0);
     const playPromise = videoEl.play();
     if (playPromise && typeof playPromise.catch === 'function') {
       playPromise.catch(() => {
-        // Fallback if browser blocks unmuted autoplay prior to user interaction
+        // Smart TV browsers block unmuted autoplay before first click; retry muted so video is always visible
         videoEl.muted = true;
-        videoEl.play().catch(() => {
-          dismissSoundPopup();
-        });
+        setIsPopupVideoMuted(true);
+        videoEl.play().catch(() => {});
       });
     }
-  }, [isSoundPopupVisible, isPopupVideo, settings.backgroundSoundVolume, dismissSoundPopup]);
+  }, [settings.backgroundSoundVolume]);
+
+  const triggerScheduledPopup = useCallback(() => {
+    const hasPopupMedia = Boolean(popupMediaUrl);
+
+    if (hasPopupMedia && isPopupVideo) {
+      // Use the video's own built-in audio instead of playing a separate background track
+      stopBackgroundSound();
+      clearPopupTimers();
+      popupShownAtRef.current = Date.now();
+      setIsPopupVideoMuted(false);
+      setIsSoundPopupVisible(true);
+      // Safety cap so a stalled video never stays stuck forever
+      popupMaxTimerRef.current = window.setTimeout(() => {
+        dismissSoundPopup();
+      }, 10 * 60_000);
+      return;
+    }
+
+    if (hasPopupMedia) {
+      clearPopupTimers();
+      popupShownAtRef.current = Date.now();
+      setIsSoundPopupVisible(true);
+      popupMaxTimerRef.current = window.setTimeout(() => {
+        setIsSoundPopupVisible(false);
+      }, 60_000);
+    }
+    void playBackgroundSound({
+      soundId: settings.backgroundSoundId || 'custom',
+      volume:
+        typeof settings.backgroundSoundVolume === 'number'
+          ? settings.backgroundSoundVolume
+          : 1,
+      customUrl: settings.customSoundUrl,
+      onEnded: () => {
+        if (!hasPopupMedia) return;
+        const elapsed = Date.now() - popupShownAtRef.current;
+        const minDisplayMs = 6000;
+        if (elapsed >= minDisplayMs) {
+          dismissSoundPopup();
+        } else {
+          if (popupHideTimerRef.current !== null) {
+            window.clearTimeout(popupHideTimerRef.current);
+          }
+          popupHideTimerRef.current = window.setTimeout(() => {
+            dismissSoundPopup();
+          }, minDisplayMs - elapsed);
+        }
+      },
+    });
+  }, [
+    popupMediaUrl,
+    isPopupVideo,
+    clearPopupTimers,
+    dismissSoundPopup,
+    settings.backgroundSoundId,
+    settings.backgroundSoundVolume,
+    settings.customSoundUrl,
+  ]);
+
+  useEffect(() => {
+    if (!isSoundPopupVisible || !isPopupVideo) return;
+    startPopupVideoPlayback();
+  }, [isSoundPopupVisible, isPopupVideo, startPopupVideoPlayback]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -113,71 +176,18 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
       const seconds = now.getSeconds();
       const intervalMins = settings.soundIntervalMinutes || 5;
       const minuteKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}-${now.getHours()}-${now.getMinutes()}`;
+      // Allow a 0..5s window so TV timer drift never skips the scheduled minute
       if (
         totalMinutes % intervalMins === 0 &&
-        seconds === 0 &&
+        seconds <= 5 &&
         lastPlayedSoundKeyRef.current !== minuteKey
       ) {
         lastPlayedSoundKeyRef.current = minuteKey;
-        const hasPopupMedia = Boolean(popupMediaUrl);
-
-        if (hasPopupMedia && isPopupVideo) {
-          // Use the video's own built-in audio instead of playing a separate background track
-          stopBackgroundSound();
-          clearPopupTimers();
-          popupShownAtRef.current = Date.now();
-          setIsSoundPopupVisible(true);
-          // Safety cap so a stalled video never stays stuck forever
-          popupMaxTimerRef.current = window.setTimeout(() => {
-            dismissSoundPopup();
-          }, 10 * 60_000);
-          return;
-        }
-
-        if (hasPopupMedia) {
-          clearPopupTimers();
-          popupShownAtRef.current = Date.now();
-          setIsSoundPopupVisible(true);
-          popupMaxTimerRef.current = window.setTimeout(() => {
-            setIsSoundPopupVisible(false);
-          }, 60_000);
-        }
-        void playBackgroundSound({
-          soundId: settings.backgroundSoundId || 'custom',
-          volume:
-            typeof settings.backgroundSoundVolume === 'number'
-              ? settings.backgroundSoundVolume
-              : 1,
-          customUrl: settings.customSoundUrl,
-          onEnded: () => {
-            if (!hasPopupMedia) return;
-            const elapsed = Date.now() - popupShownAtRef.current;
-            const minDisplayMs = 6000;
-            if (elapsed >= minDisplayMs) {
-              dismissSoundPopup();
-            } else {
-              if (popupHideTimerRef.current !== null) {
-                window.clearTimeout(popupHideTimerRef.current);
-              }
-              popupHideTimerRef.current = window.setTimeout(() => {
-                dismissSoundPopup();
-              }, minDisplayMs - elapsed);
-            }
-          },
-        });
+        triggerScheduledPopup();
       }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [
-    settings.soundIntervalMinutes,
-    settings.backgroundSoundId,
-    settings.backgroundSoundVolume,
-    settings.customSoundUrl,
-    popupMediaUrl,
-    isPopupVideo,
-    clearPopupTimers,
-    dismissSoundPopup,
-  ]);
+  }, [settings.soundIntervalMinutes, triggerScheduledPopup]);
 
   useEffect(() => {
     return () => {
@@ -750,6 +760,25 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
             <span>{settings.shuffleOrder ? 'Shuffle' : 'Order'}</span>
           </button>
 
+          {/* Play Promo Video / Popup Now */}
+          {popupMediaUrl && (
+            <button
+              type="button"
+              aria-label={isPopupVideo ? 'Play promo video now' : 'Show promo now'}
+              title={isPopupVideo ? 'Play promo video now' : 'Show promo now'}
+              onClick={() => {
+                triggerScheduledPopup();
+                revealOsdTemporarily();
+              }}
+              className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-secondary font-label text-label-sm transition-colors duration-focus-snap ease-focus-snap hover:bg-dark-primary-container hover:text-dark-on-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary whitespace-nowrap cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-body-md text-dark-secondary" aria-hidden="true">
+                {isPopupVideo ? 'smart_display' : 'campaign'}
+              </span>
+              <span>Promo</span>
+            </button>
+          )}
+
           {/* Transition Settings */}
           <button
             type="button"
@@ -803,19 +832,45 @@ export const SlideshowPlayback: React.FC<SlideshowPlaybackProps> = ({
         <div
           role="dialog"
           aria-label="Scheduled promotion"
-          onClick={dismissSoundPopup}
-          className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 md:p-6 cursor-pointer"
+          onClick={() => {
+            if (isPopupVideo && isPopupVideoMuted && popupVideoRef.current) {
+              const targetVol =
+                typeof settings.backgroundSoundVolume === 'number'
+                  ? Math.max(0.1, Math.min(1, settings.backgroundSoundVolume))
+                  : 1;
+              popupVideoRef.current.muted = false;
+              popupVideoRef.current.volume = targetVol;
+              popupVideoRef.current.play().catch(() => {});
+              setIsPopupVideoMuted(false);
+              return;
+            }
+            dismissSoundPopup();
+          }}
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black/90 p-3 md:p-6 cursor-pointer"
         >
           {isPopupVideo ? (
-            <video
-              ref={popupVideoRef}
-              src={popupMediaUrl}
-              autoPlay
-              playsInline
-              onEnded={dismissSoundPopup}
-              onError={dismissSoundPopup}
-              className="max-h-[90vh] max-w-[94vw] w-full rounded-lg border-2 border-[#FEAE01] shadow-2xl object-contain bg-black animate-sound-popup"
-            />
+            <>
+              <div className="relative w-[94vw] max-w-6xl aspect-video max-h-[88vh] rounded-lg border-2 border-[#FEAE01] shadow-2xl bg-black overflow-hidden">
+                <video
+                  ref={popupVideoRef}
+                  src={popupMediaUrl}
+                  autoPlay
+                  playsInline
+                  preload="auto"
+                  onLoadedData={startPopupVideoPlayback}
+                  onEnded={dismissSoundPopup}
+                  className="w-full h-full object-contain bg-black"
+                />
+              </div>
+              {isPopupVideoMuted && (
+                <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-black/80 border border-[#FEAE01] text-white font-khmer text-sm">
+                  <span className="material-symbols-outlined text-base text-[#FEAE01]" aria-hidden="true">
+                    volume_off
+                  </span>
+                  <span>ចុចលើអេក្រង់ ឬ OK ដើម្បីបើកសម្លេង</span>
+                </div>
+              )}
+            </>
           ) : (
             <img
               src={popupMediaUrl}
